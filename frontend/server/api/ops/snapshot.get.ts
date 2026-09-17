@@ -22,7 +22,7 @@ export default defineEventHandler(async (event): Promise<OpsSnapshotResponse> =>
   }
 
   const cookie = getHeader(event, 'cookie')
-  const upstreamUrl = `${config.public.apiBase}/api/ops/snapshot`
+  const upstreamUrl = `${config.apiBase}/api/ops/snapshot`
 
   let response: { status: number, _data?: unknown }
   try {
@@ -34,10 +34,12 @@ export default defineEventHandler(async (event): Promise<OpsSnapshotResponse> =>
     })
   } catch (error) {
     // Network-level failure: DNS, connection refused, timeout, etc. — the
-    // orchestrator is not reachable from Nitro at all.
+    // orchestrator is not reachable from Nitro at all. Log the internal
+    // upstream URL server-side only; never expose it to the browser.
+    console.error(`[ops/snapshot] Could not reach the orchestrator at ${upstreamUrl}.`, error)
     return {
       status: 'unreachable',
-      message: `Could not reach the orchestrator at ${config.public.apiBase}. ${error instanceof Error ? error.message : ''}`.trim()
+      message: 'Could not reach the orchestrator.'
     }
   }
 
@@ -49,9 +51,10 @@ export default defineEventHandler(async (event): Promise<OpsSnapshotResponse> =>
   }
 
   if (response.status >= 500 || response.status === 0) {
+    console.error(`[ops/snapshot] Orchestrator returned ${response.status || 'no response'} for ${upstreamUrl}.`)
     return {
       status: 'unreachable',
-      message: `Orchestrator returned ${response.status || 'no response'} for ${upstreamUrl}.`
+      message: 'Could not reach the orchestrator.'
     }
   }
 

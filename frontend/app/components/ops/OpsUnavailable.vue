@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { status, message, issues } = useOpsSnapshot()
 const config = useRuntimeConfig()
-const loginUrl = `${config.public.apiBase}/admin/login/`
+const loginUrl = `${config.public.adminUrl}/admin/login/`
 
 const content = computed(() => {
   switch (status.value) {

@@ -7,7 +7,7 @@
  */
 const { status, message, isStale, secondsSinceFetch, snapshot } = useOpsSnapshot()
 const config = useRuntimeConfig()
-const loginUrl = `${config.public.apiBase}/admin/login/`
+const loginUrl = `${config.public.adminUrl}/admin/login/`
 
 const badge = computed(() => {
   if (isStale.value) {

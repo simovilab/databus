@@ -7,7 +7,7 @@ defineProps<{
 
 const colorMode = useColorMode()
 const config = useRuntimeConfig()
-const adminBase = `${config.public.apiBase}/admin`
+const adminBase = `${config.public.adminUrl}/admin`
 
 const items = computed<DropdownMenuItem[][]>(() => ([[{
   label: 'Appearance',
