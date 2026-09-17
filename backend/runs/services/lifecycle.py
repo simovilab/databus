@@ -3,6 +3,7 @@
 from typing import Any, cast
 from django.utils.timezone import now
 from messages.publisher import publish_event
+from ops.redis_client import get_redis
 from runs.domain.lifecycle import RunLifecycleEvents
 from runs.domain.lifecycle import RunLifecycleStates
 from runs.domain.lifecycle import Transition
@@ -97,10 +98,8 @@ class RunLifecycleService:
         if not failing:
             return
         try:
-            import redis as redis_lib
-
             bucket_key = f"ops:guard_rejections:{now().strftime('%Y%m%d%H%M')}"
-            r = redis_lib.Redis(host="state", port=6379, db=0)
+            r = get_redis()
             pipe = r.pipeline()
             for guard_name in failing:
                 pipe.hincrby(bucket_key, guard_name, 1)
