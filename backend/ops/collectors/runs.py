@@ -127,26 +127,17 @@ def _run_to_item(
     return {
         "id": str(run.id),
         "state": run.run_lifecycle_state,
-        # The task spec's SEMANTICS section allows null here when neither
-        # Run.last_event_at nor any RunLifecycleTransition exists, but the
-        # frontend contract (frontend/app/types/ops.ts runItemSchema) types
-        # this as a required z.number() with no .nullish(). A run with
-        # neither timestamp is an edge case that shouldn't occur once a run
-        # has any lifecycle transition; 0.0 is used here rather than null
-        # so the response still validates against that stricter schema.
-        # Flagged in the ops app report for the frontend/backend contract
-        # owners to reconcile.
-        "state_age_s": state_age_s if state_age_s is not None else 0.0,
+        # None when neither Run.last_event_at nor any
+        # RunLifecycleTransition exists for this run; the frontend contract
+        # (frontend/app/types/ops.ts runItemSchema) allows this as
+        # .nullable(). compute_flags() never fires STUCK when this is None.
+        "state_age_s": state_age_s,
         "ended": ended,
         "route_id": run.route_id,
         "trip_id": run.trip_id,
         "direction_id": run.direction_id,
-        # Same note as state_age_s above: the task spec shows
-        # start_date/start_time as nullable, but runItemSchema types both
-        # as required z.string(). "" is used instead of null when the run
-        # has no start_date/start_time so the response still validates.
-        "start_date": format_trip_start_date(run.start_date) or "",
-        "start_time": format_run_start_time(run.start_time) or "",
+        "start_date": format_trip_start_date(run.start_date),
+        "start_time": format_run_start_time(run.start_time),
         "vehicle_ids": [v.id for v in run.vehicle.all()],
         "operator_ids": [o.id for o in run.operator.all()],
         "redis": {

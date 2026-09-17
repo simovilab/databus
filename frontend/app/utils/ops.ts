@@ -121,7 +121,8 @@ export function formatLatencyMs(ms: number | null | undefined): string {
 }
 
 /** Formats a GTFS start_time that may exceed 24h (e.g. "25:03:00" for a run past midnight). */
-export function formatGtfsStartTime(startDate: string, startTime: string): string {
+export function formatGtfsStartTime(startDate: string | null | undefined, startTime: string | null | undefined): string {
+  if (!startTime) return '—'
   if (!startDate || startDate.length !== 8) return startTime
   const year = startDate.slice(0, 4)
   const month = startDate.slice(4, 6)

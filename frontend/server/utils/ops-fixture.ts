@@ -86,6 +86,10 @@ function buildServices() {
 }
 
 function buildFeeds() {
+  // trip_updates has never built for 6 of every 30 seconds, to exercise the
+  // FEED_NEVER_BUILT warning and the "never built" null rendering.
+  const neverBuiltWindow = elapsedS() % 30 < 6
+
   return {
     ok: true as const,
     vehicle_positions: {
@@ -95,11 +99,17 @@ function buildFeeds() {
       stale_excluded: 2,
       max_age_s: 120
     },
-    trip_updates: {
-      last_built_age_s: Math.round(oscillate(12, 10)),
-      header_timestamp: Math.floor(Date.now() / 1000),
-      entities: 21
-    }
+    trip_updates: neverBuiltWindow
+      ? {
+          last_built_age_s: null,
+          header_timestamp: null,
+          entities: null
+        }
+      : {
+          last_built_age_s: Math.round(oscillate(12, 10)),
+          header_timestamp: Math.floor(Date.now() / 1000),
+          entities: 21
+        }
   }
 }
 
@@ -192,6 +202,23 @@ function buildRuns() {
       direction_id: 1,
       start_date: currentStartDate(),
       start_time: '06:45:00',
+      vehicle_ids: [],
+      operator_ids: [],
+      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: []
+    },
+    {
+      // Just requested: no lifecycle transition yet, so state_age_s and
+      // the not-yet-scheduled start_date/start_time are all unknown/null.
+      id: 1005,
+      state: 'Requested' as RunState,
+      state_age_s: null,
+      ended: false,
+      route_id: 'R-450',
+      trip_id: 'T-450-PM-1',
+      direction_id: 0,
+      start_date: null,
+      start_time: null,
       vehicle_ids: [],
       operator_ids: [],
       redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },

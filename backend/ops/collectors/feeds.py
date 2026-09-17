@@ -5,11 +5,12 @@ hashes written by schedule_engine.tasks.build_vehicle_positions() /
 build_trip_updates() (see the instrumentation added at the end of each
 task). Isolated in its own try/except per the ops app convention.
 
-The frontend contract (frontend/app/types/ops.ts) requires
-last_built_age_s/entities/stale_excluded/max_age_s as plain numbers, never
-null, so a feed that hasn't built yet reports a large sentinel age (clearly
-stale, never mistaken for "just built") and zero counts instead of null.
-`header_timestamp` is the one field the frontend allows to be null/absent.
+The frontend contract (frontend/app/types/ops.ts) now allows
+last_built_age_s/header_timestamp/entities/stale_excluded to be null: a
+feed that hasn't built yet (no `ops:feed:*` hash written since the ops
+instrumentation was deployed) reports null for all of those rather than a
+fabricated sentinel age or zero counts. `max_age_s` is always populated
+since it comes from Django settings, not feed-build data.
 """
 
 import logging
@@ -25,15 +26,10 @@ logger = logging.getLogger(__name__)
 _VP_KEY = "ops:feed:vehicle_positions"
 _TU_KEY = "ops:feed:trip_updates"
 
-# Reported when a feed has no `ops:feed:*` hash yet (schedule-engine hasn't
-# built it since the ops instrumentation was deployed). Comfortably above
-# any FEED_STALE threshold so it is never mistaken for a healthy feed.
-_NEVER_BUILT_AGE_S = 999_999.0
 
-
-def _age_s(last_built_at: str | None, now_epoch: float) -> float:
+def _age_s(last_built_at: str | None, now_epoch: float) -> float | None:
     if not last_built_at:
-        return _NEVER_BUILT_AGE_S
+        return None
     return round(max(now_epoch - float(last_built_at), 0.0), 1)
 
 
@@ -58,18 +54,23 @@ def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
         vp = r.hgetall(_VP_KEY) or {}
         tu = r.hgetall(_TU_KEY) or {}
 
+        vp_built = bool(vp.get("last_built_at"))
+        tu_built = bool(tu.get("last_built_at"))
+
         vehicle_positions = {
             "last_built_age_s": _age_s(vp.get("last_built_at"), now_epoch),
             "header_timestamp": _int_or_none(vp.get("header_timestamp")),
-            "entities": _int_or_default(vp.get("entities")),
-            "stale_excluded": _int_or_default(vp.get("stale_excluded")),
+            "entities": _int_or_default(vp.get("entities")) if vp_built else None,
+            "stale_excluded": (
+                _int_or_default(vp.get("stale_excluded")) if vp_built else None
+            ),
             # A config value, not feed-build data, so always populated.
             "max_age_s": settings.VEHICLE_POSITION_MAX_AGE_SECONDS,
         }
         trip_updates = {
             "last_built_age_s": _age_s(tu.get("last_built_at"), now_epoch),
             "header_timestamp": _int_or_none(tu.get("header_timestamp")),
-            "entities": _int_or_default(tu.get("entities")),
+            "entities": _int_or_default(tu.get("entities")) if tu_built else None,
         }
         return {
             "ok": True,

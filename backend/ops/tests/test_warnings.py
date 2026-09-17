@@ -73,6 +73,24 @@ class TestFeedStaleWarning:
         assert all(w["code"] != "FEED_STALE" for w in warnings)
 
 
+class TestFeedNeverBuiltWarning:
+    def test_null_age_triggers_never_built_warning_not_stale(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["last_built_age_s"] = None
+        warnings = build_warnings(snapshot)
+        assert any(
+            w["code"] == "FEED_NEVER_BUILT" and w["ref"] == "feeds.vehicle_positions"
+            for w in warnings
+        )
+        assert all(w["code"] != "FEED_STALE" for w in warnings)
+        never_built = next(w for w in warnings if w["code"] == "FEED_NEVER_BUILT")
+        assert never_built["level"] == "warn"
+
+    def test_built_feed_no_never_built_warning(self):
+        warnings = build_warnings(_base_snapshot())
+        assert all(w["code"] != "FEED_NEVER_BUILT" for w in warnings)
+
+
 class TestRunFlagWarnings:
     def test_stuck_run_produces_warning(self):
         snapshot = _base_snapshot()

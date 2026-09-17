@@ -37,7 +37,7 @@ class TestCollectFeeds:
         assert tu["last_built_age_s"] == 15.0
         assert tu["entities"] == 2
 
-    def test_missing_hashes_return_never_built_sentinels_not_null(self, monkeypatch, settings):
+    def test_missing_hashes_return_null_not_sentinels(self, monkeypatch, settings):
         settings.VEHICLE_POSITION_MAX_AGE_SECONDS = 120
         r = FakeRedis()
         monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
@@ -45,17 +45,19 @@ class TestCollectFeeds:
         result = collect_feeds(now_epoch=1_000_000)
 
         assert result["ok"] is True
-        # The frontend contract requires these as plain numbers, never null.
+        # A never-built feed reports null, not a fabricated sentinel age or
+        # zero counts. max_age_s always comes from settings, so it stays a
+        # number even when the feed has never built.
         vp = result["vehicle_positions"]
-        assert vp["last_built_age_s"] == 999_999.0
-        assert vp["entities"] == 0
-        assert vp["stale_excluded"] == 0
+        assert vp["last_built_age_s"] is None
+        assert vp["entities"] is None
+        assert vp["stale_excluded"] is None
         assert vp["max_age_s"] == 120
-        assert vp["header_timestamp"] is None  # the one field allowed to be null
+        assert vp["header_timestamp"] is None
 
         tu = result["trip_updates"]
-        assert tu["last_built_age_s"] == 999_999.0
-        assert tu["entities"] == 0
+        assert tu["last_built_age_s"] is None
+        assert tu["entities"] is None
 
     def test_redis_failure_is_isolated(self, monkeypatch):
         def _boom():

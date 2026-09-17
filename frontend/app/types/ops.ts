@@ -111,17 +111,17 @@ export type ServicesSection = z.infer<typeof servicesSectionSchema>
 // ---------------------------------------------------------------------------
 
 const vehiclePositionsSchema = z.object({
-  last_built_age_s: z.number(),
+  last_built_age_s: z.number().nullable(),
   header_timestamp: z.number().nullish(),
-  entities: z.number(),
-  stale_excluded: z.number(),
+  entities: z.number().nullable(),
+  stale_excluded: z.number().nullable(),
   max_age_s: z.number()
 })
 
 const tripUpdatesSchema = z.object({
-  last_built_age_s: z.number(),
+  last_built_age_s: z.number().nullable(),
   header_timestamp: z.number().nullish(),
-  entities: z.number()
+  entities: z.number().nullable()
 })
 
 export const feedsSectionSchema = okOrError({
@@ -143,13 +143,13 @@ const runRedisSchema = z.object({
 const runItemSchema = z.object({
   id: z.union([z.string(), z.number()]),
   state: runStateSchema,
-  state_age_s: z.number(),
+  state_age_s: z.number().nullable(),
   ended: z.boolean(),
   route_id: z.string().nullish(),
   trip_id: z.string().nullish(),
   direction_id: z.number().nullish(),
-  start_date: z.string(),
-  start_time: z.string(),
+  start_date: z.string().nullable(),
+  start_time: z.string().nullable(),
   vehicle_ids: z.array(z.union([z.string(), z.number()])),
   operator_ids: z.array(z.union([z.string(), z.number()])),
   redis: runRedisSchema,

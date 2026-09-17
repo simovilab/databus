@@ -76,7 +76,16 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
         for feed_name in ("vehicle_positions", "trip_updates"):
             feed = feeds.get(feed_name) or {}
             age = feed.get("last_built_age_s")
-            if age is not None and age > threshold:
+            if age is None:
+                warnings.append(
+                    {
+                        "level": "warn",
+                        "code": "FEED_NEVER_BUILT",
+                        "ref": f"feeds.{feed_name}",
+                        "msg": f"{feed_name} has never been built.",
+                    }
+                )
+            elif age > threshold:
                 warnings.append(
                     {
                         "level": "warn",
