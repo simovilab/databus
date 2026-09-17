@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "website.apps.WebsiteConfig",
     "api.apps.ApiConfig",
     "runs.apps.RunsConfig",
+    "ops.apps.OpsConfig",
     "daphne",
     "channels",
     "rest_framework",
@@ -184,6 +185,28 @@ if VEHICLE_POSITION_MAX_AGE_SECONDS < 0:
         "VEHICLE_POSITION_MAX_AGE_SECONDS must be a non-negative integer "
         f"(got {VEHICLE_POSITION_MAX_AGE_SECONDS}). Use 0 to disable "
         "staleness filtering."
+    )
+
+# Ops live-monitoring settings
+
+# Age (in seconds) a non-terminal run's state must exceed, with no new
+# lifecycle event, before it is flagged STUCK by GET /api/ops/snapshot.
+OPS_STUCK_THRESHOLD_S = config("OPS_STUCK_THRESHOLD_S", default=900, cast=int)
+if OPS_STUCK_THRESHOLD_S < 0:
+    raise ImproperlyConfigured(
+        "OPS_STUCK_THRESHOLD_S must be a non-negative integer "
+        f"(got {OPS_STUCK_THRESHOLD_S})."
+    )
+
+# Window (in seconds) after a run ends (Completed, Cancelled, Interrupted,
+# Short Turned) during which it still shows up in GET /api/ops/snapshot.
+OPS_RECENTLY_ENDED_WINDOW_S = config(
+    "OPS_RECENTLY_ENDED_WINDOW_S", default=1800, cast=int
+)
+if OPS_RECENTLY_ENDED_WINDOW_S < 0:
+    raise ImproperlyConfigured(
+        "OPS_RECENTLY_ENDED_WINDOW_S must be a non-negative integer "
+        f"(got {OPS_RECENTLY_ENDED_WINDOW_S})."
     )
 
 # Celery settings

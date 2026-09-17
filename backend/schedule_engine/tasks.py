@@ -20,8 +20,9 @@ from google.transit import gtfs_realtime_pb2 as gtfs_rt
 
 from databus.redis_client import create_redis_client
 from .builders import (
+    assemble_vehicle_positions_feed,
     build_trip_updates_feed,
-    build_vehicle_positions_feed,
+    get_current_timestamp,
 )
 
 if TYPE_CHECKING:
@@ -49,14 +50,45 @@ def _smembers(r: redis.Redis, key: str) -> set[str]:
     return cast("set[str]", r.smembers(key))
 
 
+def _record_ops_feed_build(
+    r: redis.Redis,
+    key: str,
+    *,
+    header_timestamp: int,
+    entities: int,
+    **extra_fields: int | None,
+) -> None:
+    """Write ops-monitoring metadata for a just-built GTFS-RT feed.
+
+    Read by ops.collectors.feeds. Never allowed to break the feed build:
+    any Redis error here is swallowed and logged.
+    """
+    try:
+        mapping: dict[str, int] = {
+            "last_built_at": get_current_timestamp(),
+            "header_timestamp": header_timestamp,
+            "entities": entities,
+        }
+        for field_name, value in extra_fields.items():
+            if value is not None:
+                mapping[field_name] = value
+        r.hset(key, mapping=mapping)
+    except Exception:  # noqa: BLE001 - ops instrumentation must never break the feed
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to record ops feed-build metadata for %s", key
+        )
+
+
 @shared_task(queue="schedule_engine")
 def build_vehicle_positions() -> str:
     """Build the VehiclePositions GTFS-RT feed and write it as JSON and protobuf."""
     r = get_redis()
 
-    feed_message = build_vehicle_positions_feed(
-        cast("RedisLike", r),
-        max_age_seconds=settings.VEHICLE_POSITION_MAX_AGE_SECONDS,
+    max_age_s = settings.VEHICLE_POSITION_MAX_AGE_SECONDS
+    feed_message, stale_excluded = assemble_vehicle_positions_feed(
+        cast("RedisLike", r), max_age_seconds=max_age_s
     )
 
     output_dir = settings.BASE_DIR / "feed" / "files"
@@ -70,6 +102,15 @@ def build_vehicle_positions() -> str:
     feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
     with open(output_dir / "vehicle_positions.pb", "wb") as f:
         f.write(feed_message_pb.SerializeToString())
+
+    _record_ops_feed_build(
+        r,
+        "ops:feed:vehicle_positions",
+        header_timestamp=feed_message["header"]["timestamp"],
+        entities=len(feed_message["entity"]),
+        stale_excluded=stale_excluded,
+        max_age_s=max_age_s,
+    )
 
     return f"VehiclePositions built: {len(feed_message['entity'])} entities"
 
@@ -94,6 +135,13 @@ def build_trip_updates() -> str:
     feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
     with open(output_dir / "trip_updates.pb", "wb") as f:
         f.write(feed_message_pb.SerializeToString())
+
+    _record_ops_feed_build(
+        r,
+        "ops:feed:trip_updates",
+        header_timestamp=feed_message["header"]["timestamp"],
+        entities=len(feed_message["entity"]),
+    )
 
     try:
         channel_layer = get_channel_layer()

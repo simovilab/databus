@@ -1,0 +1,90 @@
+"""Pure tests for ops.warnings.build_warnings — no DB, no Redis."""
+
+from ops.warnings import build_warnings
+
+
+def _base_snapshot(**overrides):
+    snapshot = {
+        "services": {
+            "ok": True,
+            "celery": {"ok": True, "workers": [{"name": "w1", "active": 0, "queues": []}]},
+            "mqtt": {"ok": True, "last_message_age_s": 1.0},
+        },
+        "feeds": {
+            "ok": True,
+            "vehicle_positions": {"last_built_age_s": 2.0},
+            "trip_updates": {"last_built_age_s": 2.0},
+        },
+        "runs": {"ok": True, "items": []},
+        "vehicles": {"ok": True},
+        "recent_transitions": {"ok": True},
+    }
+    snapshot.update(overrides)
+    return snapshot
+
+
+class TestSectionDownWarnings:
+    def test_failing_section_produces_section_down_warning(self):
+        snapshot = _base_snapshot(runs={"ok": False, "error": "db down"})
+        warnings = build_warnings(snapshot)
+        codes = [w["code"] for w in warnings]
+        assert "SECTION_DOWN" in codes
+        section_down = next(w for w in warnings if w["code"] == "SECTION_DOWN")
+        assert section_down["ref"] == "runs"
+        assert section_down["level"] == "error"
+
+    def test_all_sections_ok_produces_no_section_down_warnings(self):
+        warnings = build_warnings(_base_snapshot())
+        assert all(w["code"] != "SECTION_DOWN" for w in warnings)
+
+
+class TestNoCeleryWorkersWarning:
+    def test_no_workers_triggers_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["celery"]["workers"] = []
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "NO_CELERY_WORKERS" for w in warnings)
+
+    def test_workers_present_no_warning(self):
+        warnings = build_warnings(_base_snapshot())
+        assert all(w["code"] != "NO_CELERY_WORKERS" for w in warnings)
+
+
+class TestMqttSilentWarning:
+    def test_never_received_triggers_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["mqtt"]["last_message_age_s"] = None
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "MQTT_SILENT" for w in warnings)
+
+
+class TestFeedStaleWarning:
+    def test_stale_feed_triggers_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["last_built_age_s"] = 100.0
+        warnings = build_warnings(snapshot)
+        assert any(
+            w["code"] == "FEED_STALE" and w["ref"] == "feeds.vehicle_positions"
+            for w in warnings
+        )
+
+    def test_fresh_feed_no_warning(self):
+        warnings = build_warnings(_base_snapshot())
+        assert all(w["code"] != "FEED_STALE" for w in warnings)
+
+
+class TestRunFlagWarnings:
+    def test_stuck_run_produces_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["runs"]["items"] = [{"id": "run-1", "flags": ["STUCK"]}]
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "RUN_STUCK" and w["ref"] == "run-1" for w in warnings)
+
+    def test_multiple_flags_each_produce_a_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["runs"]["items"] = [
+            {"id": "run-1", "flags": ["STUCK", "SILENT_VEHICLE"]}
+        ]
+        warnings = build_warnings(snapshot)
+        codes = {w["code"] for w in warnings if w["ref"] == "run-1"}
+        assert codes == {"RUN_STUCK", "SILENT_VEHICLE"}

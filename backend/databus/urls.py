@@ -27,6 +27,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/", admin.site.urls),
     path("", include("website.urls")),
     path("api/", include("api.urls")),
+    path("api/ops/", include("ops.urls")),
     path("feed/", include("feed.urls")),
 ]
 

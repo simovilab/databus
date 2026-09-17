@@ -79,9 +79,39 @@ class RunLifecycleService:
                     first_guard_error = exc
             is_valid = is_valid and passed
             guards[guard.__name__] = passed
+        if not is_valid:
+            self._record_guard_rejections(guards)
         if not is_valid and first_guard_error is not None:
             raise first_guard_error
         return is_valid, guards
+
+    @staticmethod
+    def _record_guard_rejections(guards: dict[str, bool]) -> None:
+        """Bump a per-minute ops-monitoring counter for each failing guard.
+
+        Read by ops.collectors.transitions.sum_guard_rejections. This is
+        pure instrumentation: any failure here (e.g. Redis unreachable) is
+        swallowed so it can never affect the lifecycle transition outcome.
+        """
+        failing = [name for name, passed in guards.items() if not passed]
+        if not failing:
+            return
+        try:
+            import redis as redis_lib
+
+            bucket_key = f"ops:guard_rejections:{now().strftime('%Y%m%d%H%M')}"
+            r = redis_lib.Redis(host="state", port=6379, db=0)
+            pipe = r.pipeline()
+            for guard_name in failing:
+                pipe.hincrby(bucket_key, guard_name, 1)
+            pipe.expire(bucket_key, 960)
+            pipe.execute()
+        except Exception:  # noqa: BLE001 - instrumentation must never break lifecycle
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Failed to record guard-rejection ops metrics"
+            )
 
     def _execute_actions(
         self, run: Run, transition: Transition, payload: dict[str, Any]
