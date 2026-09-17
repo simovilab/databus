@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.0/ref/settings/
 from pathlib import Path
 from urllib.parse import quote
 from decouple import config, Csv
+from django.core.exceptions import ImproperlyConfigured
 import platform
 import os
 
@@ -168,6 +169,22 @@ RABBITMQ_HOST = config("RABBITMQ_HOST")
 RABBITMQ_PORT = config("RABBITMQ_PORT")
 RABBITMQ_USER = config("RABBITMQ_USER", default="guest")
 RABBITMQ_PASS = config("RABBITMQ_PASS", default="guest")
+
+# GTFS-RT feed settings
+
+# Maximum age (in seconds) of a vehicle's latest position ping before it is
+# left out of the VehiclePositions FeedMessage. `0` disables staleness
+# filtering (every vehicle with a position is included, regardless of age).
+# A negative value is not a valid age and fails fast at startup.
+VEHICLE_POSITION_MAX_AGE_SECONDS = config(
+    "VEHICLE_POSITION_MAX_AGE_SECONDS", default=120, cast=int
+)
+if VEHICLE_POSITION_MAX_AGE_SECONDS < 0:
+    raise ImproperlyConfigured(
+        "VEHICLE_POSITION_MAX_AGE_SECONDS must be a non-negative integer "
+        f"(got {VEHICLE_POSITION_MAX_AGE_SECONDS}). Use 0 to disable "
+        "staleness filtering."
+    )
 
 # Celery settings
 

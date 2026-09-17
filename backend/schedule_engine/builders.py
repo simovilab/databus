@@ -13,7 +13,8 @@ Import graph (one-directional):
     builders.py must NOT import tasks.py, Django, Channels, or Celery.
 """
 
-from datetime import datetime
+import re
+from datetime import date, datetime
 from typing import Protocol
 
 from runs.domain.telemetry import (
@@ -69,6 +70,82 @@ def get_entity_id(vehicle_id: str) -> str:
     return vehicle_id
 
 
+# GTFS-RT start_time is HH:MM:SS; the hour may exceed 24 for trips that
+# begin after midnight of the service day (e.g. "25:10:00"). It is used
+# as-is, never wrapped/normalized to a real clock time.
+_START_TIME_RE = re.compile(r"^\d{1,3}:[0-5]\d:[0-5]\d$")
+
+
+def format_trip_start_date(raw_start_date: object) -> str | None:
+    """Convert a run's start_date into GTFS-RT's YYYYMMDD format.
+
+    Accepts an ISO ("YYYY-MM-DD") date, GTFS-RT's own compact form
+    ("YYYYMMDD"), or a date/datetime object. Returns None when the value
+    is missing or cannot be parsed, so the caller can leave the field
+    unset instead of publishing an invented value.
+    """
+    if not raw_start_date:
+        return None
+    if isinstance(raw_start_date, date):  # includes datetime
+        return raw_start_date.strftime("%Y%m%d")
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(str(raw_start_date), fmt).strftime("%Y%m%d")
+        except ValueError:
+            continue
+    return None
+
+
+def format_trip_start_time(raw_start_time: object) -> str | None:
+    """Validate a run's start_time as GTFS-RT's HH:MM:SS.
+
+    GTFS allows hours >= 24 for trips starting after midnight of the
+    service day, so a valid value is returned unchanged (never wrapped).
+    Returns None when the value is missing or malformed.
+    """
+    if not raw_start_time or not _START_TIME_RE.match(str(raw_start_time)):
+        return None
+    return str(raw_start_time)
+
+
+def normalize_trip_descriptor(trip_hash: dict) -> dict:
+    """Return a copy of ``trip_hash`` with GTFS-RT-valid start fields.
+
+    ``start_date`` is compacted to YYYYMMDD and ``start_time`` validated as
+    HH:MM:SS; either is dropped (left unset in the feed) when it cannot be
+    made valid, instead of publishing a value ParseDict or consumers reject.
+    ``schedule_relationship`` defaults to SCHEDULED when absent.
+    """
+    normalized = {
+        k: v for k, v in trip_hash.items() if k not in ("start_date", "start_time")
+    }
+    start_date = format_trip_start_date(trip_hash.get("start_date"))
+    if start_date:
+        normalized["start_date"] = start_date
+    start_time = format_trip_start_time(trip_hash.get("start_time"))
+    if start_time:
+        normalized["start_time"] = start_time
+    normalized.setdefault("schedule_relationship", "SCHEDULED")
+    return normalized
+
+
+def is_position_stale(
+    position_timestamp: int | None, *, now: int, max_age_seconds: int
+) -> bool:
+    """Decide whether a vehicle's latest position ping is too old to publish.
+
+    Compares against the vehicle's own telemetry timestamp (when the ping was
+    taken), not when it was stored. ``max_age_seconds <= 0`` disables
+    staleness filtering entirely. When enabled, a missing timestamp is
+    treated as stale, since staleness can't be established either way.
+    """
+    if max_age_seconds <= 0:
+        return False
+    if not position_timestamp:
+        return True
+    return now - int(position_timestamp) > max_age_seconds
+
+
 # ---------------------------------------------------------------------------
 # Single-entity assemblers
 # ---------------------------------------------------------------------------
@@ -121,10 +198,7 @@ def build_vehicle_position_entity(r: RedisLike, run_id: str) -> dict | None:
     if not trip_hash:
         # Fall back to the flat run hash (carries the same trip fields)
         trip_hash = trip.from_redis(run)
-    # Default schedule_relationship to SCHEDULED when absent
-    if "schedule_relationship" not in trip_hash:
-        trip_hash["schedule_relationship"] = "SCHEDULED"
-    v["trip"] = trip_hash
+    v["trip"] = normalize_trip_descriptor(trip_hash)
 
     # --- vehicle descriptor (from metadata raw hash) --------------------
     v["vehicle"] = {
@@ -210,9 +284,7 @@ def build_trip_update_entity(r: RedisLike, run_id: str) -> dict | None:
     trip_hash = trip.from_redis(r.hgetall(keys.trip_key(run_id)))
     if not trip_hash:
         trip_hash = trip.from_redis(run)
-    if "schedule_relationship" not in trip_hash:
-        trip_hash["schedule_relationship"] = "SCHEDULED"
-    tu["trip"] = trip_hash
+    tu["trip"] = normalize_trip_descriptor(trip_hash)
 
     # --- vehicle descriptor (note: no wheelchair_accessible here — matches
     #     current build_trip_updates behaviour) ---------------------------
@@ -266,37 +338,60 @@ def build_trip_update_entity(r: RedisLike, run_id: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def build_vehicle_positions_feed(r: RedisLike) -> dict:
-    """Build a complete GTFS-RT VehiclePositions FeedMessage dict.
+def assemble_vehicle_positions_feed(
+    r: RedisLike, *, max_age_seconds: int = 0, now: int | None = None
+) -> tuple[dict, int]:
+    """Build a VehiclePositions FeedMessage dict and count stale exclusions.
 
     Iterates ``runs:in_progress``, assembles one entity per run via
-    :func:`build_vehicle_position_entity`, and skips ``None`` results.
-
-    Parameters
-    ----------
-    r:
-        A Redis client (or fake) supporting ``smembers`` and ``hgetall``.
+    :func:`build_vehicle_position_entity`, skips ``None`` results, and leaves
+    out vehicles whose latest position ping is missing or older than
+    ``max_age_seconds`` (see :func:`is_position_stale`).
 
     Returns
     -------
-    dict
-        A FeedMessage dict with ``header`` and ``entity`` list, ready for
-        ``json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())``.
+    tuple[dict, int]
+        The FeedMessage dict (ready for ``json_format.ParseDict``) and the
+        number of vehicles excluded as stale.
     """
+    current = now if now is not None else get_current_timestamp()
     feed: dict = {
         "header": {
             "gtfs_realtime_version": "2.0",
             "incrementality": "FULL_DATASET",
-            "timestamp": get_current_timestamp(),
+            "timestamp": current,
         },
         "entity": [],
     }
+    stale_excluded = 0
 
     for run_id in r.smembers("runs:in_progress"):
         entity = build_vehicle_position_entity(r, run_id)
-        if entity is not None:
-            feed["entity"].append(entity)
+        if entity is None:
+            continue
+        # The entity's timestamp falls back to "now" when the ping has none,
+        # so staleness is judged on the raw position hash instead.
+        raw_ts = position.from_redis(
+            r.hgetall(keys.position_key(entity["id"]))
+        ).get("timestamp")
+        if is_position_stale(raw_ts, now=current, max_age_seconds=max_age_seconds):
+            stale_excluded += 1
+            continue
+        feed["entity"].append(entity)
 
+    return feed, stale_excluded
+
+
+def build_vehicle_positions_feed(
+    r: RedisLike, *, max_age_seconds: int = 0, now: int | None = None
+) -> dict:
+    """Build a complete GTFS-RT VehiclePositions FeedMessage dict.
+
+    See :func:`assemble_vehicle_positions_feed`; this drops the stale count.
+    """
+    feed, _ = assemble_vehicle_positions_feed(
+        r, max_age_seconds=max_age_seconds, now=now
+    )
     return feed
 
 

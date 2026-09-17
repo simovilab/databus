@@ -54,7 +54,10 @@ def build_vehicle_positions() -> str:
     """Build the VehiclePositions GTFS-RT feed and write it as JSON and protobuf."""
     r = get_redis()
 
-    feed_message = build_vehicle_positions_feed(cast("RedisLike", r))
+    feed_message = build_vehicle_positions_feed(
+        cast("RedisLike", r),
+        max_age_seconds=settings.VEHICLE_POSITION_MAX_AGE_SECONDS,
+    )
 
     output_dir = settings.BASE_DIR / "feed" / "files"
     output_dir.mkdir(parents=True, exist_ok=True)
