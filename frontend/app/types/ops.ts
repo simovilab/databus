@@ -1,0 +1,257 @@
+import * as z from 'zod'
+
+/**
+ * Types and zod schemas for the `/api/ops/snapshot` contract (v1).
+ *
+ * Every section of the snapshot carries its own `ok` flag. When `ok` is
+ * false the other fields on that section may be missing entirely, so each
+ * section is modelled as a discriminated union on `ok` rather than a single
+ * object with optional fields. This lets the UI render each section
+ * independently: one failing section never breaks parsing of the rest.
+ */
+
+// ---------------------------------------------------------------------------
+// Shared primitives
+// ---------------------------------------------------------------------------
+
+export const warningLevelSchema = z.enum(['info', 'warn', 'error'])
+export type WarningLevel = z.infer<typeof warningLevelSchema>
+
+export const warningSchema = z.object({
+  level: warningLevelSchema,
+  code: z.string(),
+  ref: z.string().nullish(),
+  msg: z.string()
+})
+export type OpsWarning = z.infer<typeof warningSchema>
+
+export const runFlagSchema = z.enum(['STUCK', 'SILENT_VEHICLE', 'CLAIM_MISMATCH'])
+export type RunFlag = z.infer<typeof runFlagSchema>
+
+export const runStateSchema = z.enum([
+  'Requested',
+  'Validated',
+  'Initialized',
+  'Confirmed',
+  'Tracking',
+  'In Progress',
+  'No Signal',
+  'Completed',
+  'Cancelled',
+  'Interrupted',
+  'Short Turned'
+])
+export type RunState = z.infer<typeof runStateSchema>
+
+export const RUN_STATES = runStateSchema.options
+
+// Helper: builds a discriminated-by-`ok` union of an "ok" shape and a
+// generic failure shape carrying an `error` message.
+function okOrError<T extends z.ZodRawShape>(shape: T) {
+  return z.discriminatedUnion('ok', [
+    z.object({ ok: z.literal(true), ...shape }),
+    z.object({ ok: z.literal(false), error: z.string() })
+  ])
+}
+
+// ---------------------------------------------------------------------------
+// services
+// ---------------------------------------------------------------------------
+
+const databaseSchema = z.object({
+  ok: z.boolean(),
+  latency_ms: z.number().nullish()
+})
+
+const redisSchema = z.object({
+  ok: z.boolean(),
+  latency_ms: z.number().nullish(),
+  used_memory_mb: z.number().nullish(),
+  keys: z.number().nullish()
+})
+
+const brokerQueueSchema = z.object({
+  name: z.string(),
+  depth: z.number(),
+  consumers: z.number()
+})
+
+const brokerSchema = z.object({
+  ok: z.boolean(),
+  queues: z.array(brokerQueueSchema).nullish()
+})
+
+const celeryWorkerSchema = z.object({
+  name: z.string(),
+  active: z.number(),
+  queues: z.array(z.string())
+})
+
+const celerySchema = z.object({
+  ok: z.boolean(),
+  workers: z.array(celeryWorkerSchema).nullish()
+})
+
+const mqttSchema = z.object({
+  ok: z.boolean(),
+  last_message_age_s: z.number().nullish()
+})
+
+export const servicesSectionSchema = okOrError({
+  database: databaseSchema,
+  redis: redisSchema,
+  broker: brokerSchema,
+  celery: celerySchema,
+  mqtt: mqttSchema
+})
+export type ServicesSection = z.infer<typeof servicesSectionSchema>
+
+// ---------------------------------------------------------------------------
+// feeds
+// ---------------------------------------------------------------------------
+
+const vehiclePositionsSchema = z.object({
+  last_built_age_s: z.number(),
+  header_timestamp: z.number().nullish(),
+  entities: z.number(),
+  stale_excluded: z.number(),
+  max_age_s: z.number()
+})
+
+const tripUpdatesSchema = z.object({
+  last_built_age_s: z.number(),
+  header_timestamp: z.number().nullish(),
+  entities: z.number()
+})
+
+export const feedsSectionSchema = okOrError({
+  vehicle_positions: vehiclePositionsSchema,
+  trip_updates: tripUpdatesSchema
+})
+export type FeedsSection = z.infer<typeof feedsSectionSchema>
+
+// ---------------------------------------------------------------------------
+// runs
+// ---------------------------------------------------------------------------
+
+const runRedisSchema = z.object({
+  in_set: z.string().nullable(),
+  vehicle_claim_ok: z.boolean(),
+  operator_claim_ok: z.boolean()
+})
+
+const runItemSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  state: runStateSchema,
+  state_age_s: z.number(),
+  ended: z.boolean(),
+  route_id: z.string().nullish(),
+  trip_id: z.string().nullish(),
+  direction_id: z.number().nullish(),
+  start_date: z.string(),
+  start_time: z.string(),
+  vehicle_ids: z.array(z.union([z.string(), z.number()])),
+  operator_ids: z.array(z.union([z.string(), z.number()])),
+  redis: runRedisSchema,
+  flags: z.array(runFlagSchema)
+})
+export type RunItem = z.infer<typeof runItemSchema>
+
+const countsByStateSchema = z.record(z.string(), z.number())
+
+export const runsSectionSchema = okOrError({
+  stuck_threshold_s: z.number(),
+  recently_ended_window_s: z.number(),
+  counts_by_state: countsByStateSchema,
+  items: z.array(runItemSchema)
+})
+export type RunsSection = z.infer<typeof runsSectionSchema>
+
+// ---------------------------------------------------------------------------
+// vehicles
+// ---------------------------------------------------------------------------
+
+const vehiclePositionSchema = z.object({
+  lat: z.number(),
+  lon: z.number(),
+  speed: z.number().nullish(),
+  bearing: z.number().nullish()
+})
+
+const vehicleProgressionSchema = z.object({
+  current_status: z.string().nullish(),
+  stop_id: z.string().nullish(),
+  current_stop_sequence: z.number().nullish()
+})
+
+const vehicleItemSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  current_run_id: z.union([z.string(), z.number()]).nullable(),
+  last_ping_age_s: z.number().nullable(),
+  stale: z.boolean(),
+  position: vehiclePositionSchema.nullable(),
+  progression: vehicleProgressionSchema.nullable(),
+  occupancy: z.union([z.string(), z.number()]).nullable()
+})
+export type VehicleItem = z.infer<typeof vehicleItemSchema>
+
+export const vehiclesSectionSchema = okOrError({
+  items: z.array(vehicleItemSchema)
+})
+export type VehiclesSection = z.infer<typeof vehiclesSectionSchema>
+
+// ---------------------------------------------------------------------------
+// recent_transitions
+// ---------------------------------------------------------------------------
+
+const transitionItemSchema = z.object({
+  run_id: z.union([z.string(), z.number()]),
+  event: z.string(),
+  from: z.string().nullish(),
+  to: z.string(),
+  age_s: z.number()
+})
+export type TransitionItem = z.infer<typeof transitionItemSchema>
+
+export const recentTransitionsSectionSchema = okOrError({
+  items: z.array(transitionItemSchema),
+  rejected_by_guard: z.record(z.string(), z.number()).nullish()
+})
+export type RecentTransitionsSection = z.infer<typeof recentTransitionsSectionSchema>
+
+// ---------------------------------------------------------------------------
+// top level
+// ---------------------------------------------------------------------------
+
+export const opsSnapshotSchema = z.object({
+  generated_at: z.string(),
+  poll_interval_s: z.number(),
+  warnings: z.array(warningSchema),
+  services: servicesSectionSchema,
+  feeds: feedsSectionSchema,
+  runs: runsSectionSchema,
+  vehicles: vehiclesSectionSchema,
+  recent_transitions: recentTransitionsSectionSchema
+})
+export type OpsSnapshot = z.infer<typeof opsSnapshotSchema>
+
+// ---------------------------------------------------------------------------
+// API-level envelope returned by our own Nitro route
+// ---------------------------------------------------------------------------
+
+export const opsSnapshotStatusSchema = z.enum([
+  'ok',
+  'unauthenticated',
+  'unreachable',
+  'invalid'
+])
+export type OpsSnapshotStatus = z.infer<typeof opsSnapshotStatusSchema>
+
+export interface OpsSnapshotResponse {
+  status: OpsSnapshotStatus
+  snapshot?: OpsSnapshot
+  /** Present when status !== 'ok', a human readable explanation. */
+  message?: string
+  /** Present when status === 'invalid': the zod issues, for developer debugging. */
+  issues?: string[]
+}

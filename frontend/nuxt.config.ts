@@ -12,6 +12,17 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
+  runtimeConfig: {
+    // Server-only: when true, /api/ops/snapshot serves the mock fixture
+    // instead of proxying to the orchestrator. Overridable with NUXT_OPS_MOCK.
+    opsMock: false,
+    public: {
+      // Orchestrator base URL, reachable from inside the Nitro server
+      // (compose service name in dev, e.g. http://orchestrator:8000).
+      apiBase: 'http://localhost:8000'
+    }
+  },
+
   routeRules: {
     '/api/**': {
       cors: true

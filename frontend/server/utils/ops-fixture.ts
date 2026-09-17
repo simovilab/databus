@@ -1,0 +1,318 @@
+import type { OpsSnapshot, RunItem, RunState } from '~/types/ops'
+
+/**
+ * Realistic mock data for `/api/ops/snapshot`, served when NUXT_OPS_MOCK=true
+ * (or `?mock=1`). Ages are derived from wall-clock time so the UI can be
+ * developed/demoed against a live-feeling feed without the Django backend.
+ *
+ * Deliberately includes, on every response:
+ * - a vehicle whose last_ping_age_s grows without bound (goes stale over time)
+ * - one run flagged STUCK
+ * - one run flagged SILENT_VEHICLE
+ * - one section that periodically reports ok: false (services), to exercise
+ *   the "one failing section never breaks the page" requirement
+ */
+
+// Fixed reference point so ages grow monotonically across polls, for as
+// long as this server process stays up.
+const BOOT_MS = Date.now()
+
+function elapsedS(): number {
+  return (Date.now() - BOOT_MS) / 1000
+}
+
+// Cycles smoothly between 0 and `amplitude`, with period `periodS`.
+function oscillate(periodS: number, amplitude: number, phase = 0): number {
+  const t = elapsedS() + phase
+  return (amplitude / 2) * (1 + Math.sin((2 * Math.PI * t) / periodS))
+}
+
+const RUN_STATES: RunState[] = [
+  'Requested',
+  'Validated',
+  'Initialized',
+  'Confirmed',
+  'Tracking',
+  'In Progress',
+  'No Signal',
+  'Completed',
+  'Cancelled',
+  'Interrupted',
+  'Short Turned'
+]
+
+function buildServices() {
+  // Fails for 8 of every 45 seconds, to demo a section-level outage.
+  const cyclePos = elapsedS() % 45
+  if (cyclePos < 8) {
+    return {
+      ok: false as const,
+      error: 'database connection pool exhausted (mock failure window)'
+    }
+  }
+
+  return {
+    ok: true as const,
+    database: {
+      ok: true,
+      latency_ms: Math.round(4 + oscillate(20, 6))
+    },
+    redis: {
+      ok: true,
+      latency_ms: Math.round(1 + oscillate(15, 3)),
+      used_memory_mb: Math.round(48 + oscillate(120, 12)),
+      keys: Math.round(1200 + oscillate(60, 300))
+    },
+    broker: {
+      ok: true,
+      queues: [
+        { name: 'gtfs_rt.vehicle_positions', depth: Math.round(oscillate(10, 4)), consumers: 2 },
+        { name: 'gtfs_rt.trip_updates', depth: Math.round(oscillate(12, 3)), consumers: 2 },
+        { name: 'run_lifecycle.events', depth: Math.round(oscillate(8, 5)), consumers: 3 }
+      ]
+    },
+    celery: {
+      ok: true,
+      workers: [
+        { name: 'worker-gtfs@databus', active: Math.round(oscillate(6, 3)), queues: ['gtfs_rt.vehicle_positions', 'gtfs_rt.trip_updates'] },
+        { name: 'worker-lifecycle@databus', active: Math.round(oscillate(4, 2)), queues: ['run_lifecycle.events'] }
+      ]
+    },
+    mqtt: {
+      ok: true,
+      last_message_age_s: Math.round(oscillate(6, 3))
+    }
+  }
+}
+
+function buildFeeds() {
+  return {
+    ok: true as const,
+    vehicle_positions: {
+      last_built_age_s: Math.round(oscillate(10, 9)),
+      header_timestamp: Math.floor(Date.now() / 1000),
+      entities: 34,
+      stale_excluded: 2,
+      max_age_s: 120
+    },
+    trip_updates: {
+      last_built_age_s: Math.round(oscillate(12, 10)),
+      header_timestamp: Math.floor(Date.now() / 1000),
+      entities: 21
+    }
+  }
+}
+
+function buildRuns() {
+  const items: RunItem[] = [
+    {
+      id: 1001,
+      state: 'In Progress' as RunState,
+      state_age_s: Math.round(120 + oscillate(200, 60)),
+      ended: false,
+      route_id: 'R-101',
+      trip_id: 'T-101-AM-1',
+      direction_id: 0,
+      start_date: currentStartDate(),
+      start_time: '08:15:00',
+      vehicle_ids: ['V-12'],
+      operator_ids: ['OP-4'],
+      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: []
+    },
+    {
+      // STUCK: state_age_s far exceeds stuck_threshold_s (300s below).
+      id: 1002,
+      state: 'Confirmed' as RunState,
+      state_age_s: Math.round(600 + elapsedS()),
+      ended: false,
+      route_id: 'R-205',
+      trip_id: 'T-205-AM-3',
+      direction_id: 1,
+      start_date: currentStartDate(),
+      start_time: '08:30:00',
+      vehicle_ids: ['V-27'],
+      operator_ids: ['OP-9'],
+      redis: { in_set: 'pending_confirmation', vehicle_claim_ok: true, operator_claim_ok: false },
+      flags: ['STUCK', 'CLAIM_MISMATCH']
+    },
+    {
+      // SILENT_VEHICLE: tracking but its vehicle stopped pinging.
+      id: 1003,
+      state: 'Tracking' as RunState,
+      state_age_s: Math.round(90 + oscillate(150, 40)),
+      ended: false,
+      route_id: 'R-310',
+      trip_id: 'T-310-PM-1',
+      direction_id: 0,
+      start_date: currentStartDate(),
+      start_time: '14:00:00',
+      vehicle_ids: ['V-41'],
+      operator_ids: ['OP-15'],
+      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: ['SILENT_VEHICLE']
+    },
+    {
+      id: 1004,
+      state: 'No Signal' as RunState,
+      state_age_s: Math.round(30 + oscillate(90, 20)),
+      ended: false,
+      route_id: 'R-118',
+      trip_id: 'T-118-AM-2',
+      direction_id: 1,
+      start_date: currentStartDate(),
+      start_time: '09:05:00',
+      vehicle_ids: ['V-19'],
+      operator_ids: ['OP-2'],
+      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: []
+    },
+    {
+      id: 998,
+      state: 'Completed' as RunState,
+      state_age_s: Math.round(400 + elapsedS()),
+      ended: true,
+      route_id: 'R-101',
+      trip_id: 'T-101-AM-0',
+      direction_id: 0,
+      start_date: currentStartDate(),
+      start_time: '07:00:00',
+      vehicle_ids: ['V-12'],
+      operator_ids: ['OP-4'],
+      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: []
+    },
+    {
+      id: 997,
+      state: 'Cancelled' as RunState,
+      state_age_s: Math.round(1200 + elapsedS()),
+      ended: true,
+      route_id: 'R-205',
+      trip_id: 'T-205-AM-1',
+      direction_id: 1,
+      start_date: currentStartDate(),
+      start_time: '06:45:00',
+      vehicle_ids: [],
+      operator_ids: [],
+      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      flags: []
+    }
+  ]
+
+  const counts_by_state: Record<string, number> = Object.fromEntries(RUN_STATES.map(s => [s, 0]))
+  for (const item of items) {
+    counts_by_state[item.state] = (counts_by_state[item.state] ?? 0) + 1
+  }
+
+  return {
+    ok: true as const,
+    stuck_threshold_s: 300,
+    recently_ended_window_s: 900,
+    counts_by_state,
+    items
+  }
+}
+
+function buildVehicles() {
+  return {
+    ok: true as const,
+    items: [
+      {
+        id: 'V-12',
+        current_run_id: 1001,
+        last_ping_age_s: Math.round(oscillate(8, 5)),
+        stale: false,
+        position: { lat: 9.9333, lon: -84.0833, speed: 8.4, bearing: 172 },
+        progression: { current_status: 'IN_TRANSIT_TO', stop_id: 'STOP-045', current_stop_sequence: 7 },
+        occupancy: 'MANY_SEATS_AVAILABLE'
+      },
+      {
+        // Goes stale over time: last_ping_age_s grows unbounded from boot.
+        id: 'V-27',
+        current_run_id: 1002,
+        last_ping_age_s: Math.round(elapsedS()),
+        stale: elapsedS() > 90,
+        position: { lat: 9.9281, lon: -84.0907, speed: 0, bearing: 90 },
+        progression: { current_status: 'STOPPED_AT', stop_id: 'STOP-112', current_stop_sequence: 3 },
+        occupancy: 'FEW_SEATS_AVAILABLE'
+      },
+      {
+        id: 'V-41',
+        current_run_id: 1003,
+        last_ping_age_s: Math.round(60 + oscillate(60, 30)),
+        stale: false,
+        position: { lat: 9.9412, lon: -84.0765, speed: 5.1, bearing: 260 },
+        progression: { current_status: 'IN_TRANSIT_TO', stop_id: 'STOP-201', current_stop_sequence: 12 },
+        occupancy: 'STANDING_ROOM_ONLY'
+      },
+      {
+        id: 'V-19',
+        current_run_id: 1004,
+        last_ping_age_s: Math.round(20 + oscillate(40, 10)),
+        stale: false,
+        position: { lat: 9.9105, lon: -84.0651, speed: 0, bearing: 45 },
+        progression: { current_status: 'STOPPED_AT', stop_id: 'STOP-078', current_stop_sequence: 1 },
+        occupancy: null
+      },
+      {
+        id: 'V-08',
+        current_run_id: null,
+        last_ping_age_s: null,
+        stale: true,
+        position: null,
+        progression: null,
+        occupancy: null
+      }
+    ]
+  }
+}
+
+const GUARD_NAMES = ['can_confirm', 'can_start_tracking', 'can_complete', 'can_interrupt']
+
+function buildRecentTransitions() {
+  const items = [
+    { run_id: 1001, event: 'ARRIVED_AT_STOP', from: 'IN_TRANSIT_TO', to: 'STOPPED_AT', age_s: Math.round(oscillate(20, 15)) },
+    { run_id: 1004, event: 'SIGNAL_LOST', from: 'Tracking', to: 'No Signal', age_s: Math.round(30 + oscillate(60, 20)) },
+    { run_id: 1003, event: 'PING_TIMEOUT', from: 'Tracking', to: 'Tracking', age_s: Math.round(90 + oscillate(60, 20)) },
+    { run_id: 998, event: 'TRIP_COMPLETED', from: 'In Progress', to: 'Completed', age_s: Math.round(400 + elapsedS()) },
+    { run_id: 997, event: 'CANCEL_REQUESTED', from: 'Requested', to: 'Cancelled', age_s: Math.round(1200 + elapsedS()) },
+    { run_id: 1002, event: 'CONFIRM_TIMEOUT', from: 'Confirmed', to: 'Confirmed', age_s: Math.round(600 + elapsedS()) }
+  ]
+
+  const rejected_by_guard: Record<string, number> = {}
+  for (const [i, name] of GUARD_NAMES.entries()) {
+    rejected_by_guard[name] = Math.round(oscillate(30 + i * 10, 6, i * 5))
+  }
+
+  return {
+    ok: true as const,
+    items,
+    rejected_by_guard
+  }
+}
+
+function currentStartDate(): string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}${m}${d}`
+}
+
+export function buildOpsFixtureSnapshot(): OpsSnapshot {
+  const warnings: OpsSnapshot['warnings'] = [
+    { level: 'warn', code: 'RUN_STUCK', ref: '1002', msg: 'Run 1002 has been stuck in Confirmed for over 10 minutes.' },
+    { level: 'warn', code: 'SILENT_VEHICLE', ref: 'V-27', msg: 'Vehicle V-27 has not pinged recently.' }
+  ]
+
+  return {
+    generated_at: new Date().toISOString(),
+    poll_interval_s: 3,
+    warnings,
+    services: buildServices(),
+    feeds: buildFeeds(),
+    runs: buildRuns(),
+    vehicles: buildVehicles(),
+    recent_transitions: buildRecentTransitions()
+  }
+}

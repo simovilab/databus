@@ -1,0 +1,130 @@
+import type { RunFlag, RunState, WarningLevel } from '~/types/ops'
+
+/**
+ * Single source of truth for semantic colours/labels used across the ops
+ * dashboard, so a state or flag always looks the same everywhere it appears
+ * (badges, table rows, tiles, charts).
+ */
+
+export type SemanticColor = 'success' | 'warning' | 'error' | 'info' | 'neutral' | 'primary'
+
+// ---------------------------------------------------------------------------
+// Run states
+// ---------------------------------------------------------------------------
+
+const RUN_STATE_COLORS: Record<RunState, SemanticColor> = {
+  'Requested': 'neutral',
+  'Validated': 'neutral',
+  'Initialized': 'info',
+  'Confirmed': 'info',
+  'Tracking': 'primary',
+  'In Progress': 'success',
+  'No Signal': 'warning',
+  'Completed': 'neutral',
+  'Cancelled': 'neutral',
+  'Interrupted': 'error',
+  'Short Turned': 'warning'
+}
+
+export function runStateColor(state: RunState | string): SemanticColor {
+  return (RUN_STATE_COLORS as Record<string, SemanticColor>)[state] ?? 'neutral'
+}
+
+// ---------------------------------------------------------------------------
+// Run flags
+// ---------------------------------------------------------------------------
+
+const RUN_FLAG_COLORS: Record<RunFlag, SemanticColor> = {
+  STUCK: 'error',
+  SILENT_VEHICLE: 'warning',
+  CLAIM_MISMATCH: 'error'
+}
+
+export function runFlagColor(flag: RunFlag | string): SemanticColor {
+  return (RUN_FLAG_COLORS as Record<string, SemanticColor>)[flag] ?? 'neutral'
+}
+
+const RUN_FLAG_LABELS: Record<RunFlag, string> = {
+  STUCK: 'Stuck',
+  SILENT_VEHICLE: 'Silent vehicle',
+  CLAIM_MISMATCH: 'Claim mismatch'
+}
+
+export function runFlagLabel(flag: RunFlag | string): string {
+  return (RUN_FLAG_LABELS as Record<string, string>)[flag] ?? flag
+}
+
+// ---------------------------------------------------------------------------
+// Warnings
+// ---------------------------------------------------------------------------
+
+const WARNING_COLORS: Record<WarningLevel, SemanticColor> = {
+  info: 'info',
+  warn: 'warning',
+  error: 'error'
+}
+
+export function warningColor(level: WarningLevel): SemanticColor {
+  return WARNING_COLORS[level]
+}
+
+// ---------------------------------------------------------------------------
+// Service / section health
+// ---------------------------------------------------------------------------
+
+export function healthColor(ok: boolean): SemanticColor {
+  return ok ? 'success' : 'error'
+}
+
+// ---------------------------------------------------------------------------
+// Freshness (age-based colouring, e.g. vehicle ping age)
+// ---------------------------------------------------------------------------
+
+/**
+ * Generic freshness colour scale: fresh under `warnAt`, ageing until
+ * `staleAt`, stale beyond it.
+ */
+export function freshnessColor(ageS: number | null, warnAt: number, staleAt: number): SemanticColor {
+  if (ageS === null) return 'neutral'
+  if (ageS <= warnAt) return 'success'
+  if (ageS <= staleAt) return 'warning'
+  return 'error'
+}
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+
+/** Formats a duration in seconds as a short human string, e.g. "3s", "4m 12s", "1h 03m". */
+export function formatDurationS(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '—'
+  const s = Math.max(0, Math.round(seconds))
+  if (s < 60) return `${s}s`
+  const minutes = Math.floor(s / 60)
+  const remSeconds = s % 60
+  if (minutes < 60) return `${minutes}m ${String(remSeconds).padStart(2, '0')}s`
+  const hours = Math.floor(minutes / 60)
+  const remMinutes = minutes % 60
+  return `${hours}h ${String(remMinutes).padStart(2, '0')}m`
+}
+
+/** Formats an "age" (seconds since something happened) as "3s ago" / "—" when unknown. */
+export function formatAgeS(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '—'
+  return `${formatDurationS(seconds)} ago`
+}
+
+export function formatLatencyMs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || Number.isNaN(ms)) return '—'
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  return `${(ms / 1000).toFixed(2)} s`
+}
+
+/** Formats a GTFS start_time that may exceed 24h (e.g. "25:03:00" for a run past midnight). */
+export function formatGtfsStartTime(startDate: string, startTime: string): string {
+  if (!startDate || startDate.length !== 8) return startTime
+  const year = startDate.slice(0, 4)
+  const month = startDate.slice(4, 6)
+  const day = startDate.slice(6, 8)
+  return `${year}-${month}-${day} ${startTime}`
+}
