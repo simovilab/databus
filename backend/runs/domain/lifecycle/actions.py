@@ -147,11 +147,20 @@ class RunLifecycleActions:
     def remove_from_system_state(
         run: Run, transition: "Transition", payload: dict[str, Any]
     ) -> bool:
-        """Delete the run's Redis hash and remove it from both the tracking and in-progress sets."""
+        """Delete the run's Redis hash and all run-scoped projection keys, and
+        remove it from both the tracking and in-progress sets."""
+        run_id = str(run.id)
         pipe = r.pipeline()
-        pipe.delete(f"run:{run.id}")
-        pipe.srem("runs:tracking", str(run.id))
-        pipe.srem("runs:in_progress", str(run.id))
+        pipe.delete(
+            f"run:{run_id}",
+            keys.last_seen_key(run_id),
+            keys.trip_key(run_id),
+            keys.stop_status_key(run_id),
+            keys.congestion_key(run_id),
+            keys.stop_time_updates_key(run_id),
+        )
+        pipe.srem("runs:tracking", run_id)
+        pipe.srem("runs:in_progress", run_id)
         pipe.execute()
         return True
 
