@@ -407,13 +407,29 @@ class TestBuildVehiclePositionEntityUnit:
         assert entity is not None
         assert entity["vehicle"]["vehicle"]["license_plate"] == "XYZ-1234"
 
-    def test_wheelchair_accessible_included_when_present(self):
+    def test_wheelchair_accessible_excluded_from_vehicle_descriptor(self):
+        """wheelchair_accessible is NOT a field on GTFS-RT VehicleDescriptor
+        (gtfs-realtime-bindings 2.0.0) — emitting it makes ParseDict raise.
+        Matches build_trip_updates behaviour, which already omits it."""
         data = _full_redis_data()
         data[f"vehicle:{VEHICLE_ID}:metadata"]["wheelchair_accessible"] = "1"
         r = FakeRedis(data)
         entity = build_vehicle_position_entity(r, RUN_ID)
         assert entity is not None
-        assert entity["vehicle"]["vehicle"]["wheelchair_accessible"] == "1"
+        assert "wheelchair_accessible" not in entity["vehicle"]["vehicle"]
+
+    def test_vehicle_positions_feed_with_wheelchair_accessible_metadata_parses(self):
+        """Regression for the live crash: a VehiclePositions feed built from a
+        vehicle whose metadata has EVERY optional field populated (id, label,
+        license_plate, wheelchair_accessible) must survive the real protobuf
+        parse path (json_format.ParseDict into gtfs_rt.FeedMessage), exactly
+        as tasks.build_vehicle_positions does."""
+        data = _full_redis_data()
+        data[f"vehicle:{VEHICLE_ID}:metadata"]["wheelchair_accessible"] = "1"
+        r = FakeRedis(data)
+        feed = build_vehicle_positions_feed(r)
+        # Would raise google.protobuf.json_format.ParseError before the fix.
+        _parse_feed(feed)
 
 
 # ---------------------------------------------------------------------------

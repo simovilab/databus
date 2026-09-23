@@ -207,8 +207,10 @@ def build_vehicle_position_entity(r: RedisLike, run_id: str) -> dict | None:
     }
     if meta.get("license_plate"):
         v["vehicle"]["license_plate"] = meta["license_plate"]
-    if meta.get("wheelchair_accessible"):
-        v["vehicle"]["wheelchair_accessible"] = meta["wheelchair_accessible"]
+    # wheelchair_accessible is NOT a field on GTFS-RT VehicleDescriptor
+    # (gtfs-realtime-bindings 2.0.0) — emitting it makes ParseDict raise.
+    # It is still written to Redis metadata for other consumers; just not
+    # copied into this feed. Matches build_trip_update_entity below.
 
     # --- position + timestamp lift (CRITICAL: timestamp at VP level) ----
     pos = position.from_redis(position_raw)
@@ -286,8 +288,9 @@ def build_trip_update_entity(r: RedisLike, run_id: str) -> dict | None:
         trip_hash = trip.from_redis(run)
     tu["trip"] = normalize_trip_descriptor(trip_hash)
 
-    # --- vehicle descriptor (note: no wheelchair_accessible here — matches
-    #     current build_trip_updates behaviour) ---------------------------
+    # --- vehicle descriptor (no wheelchair_accessible here — it is not a
+    #     field on GTFS-RT VehicleDescriptor; see build_vehicle_position_entity
+    #     above) -------------------------------------------------------------
     tu["vehicle"] = {
         "id": meta.get("id", vehicle_id),
         "label": meta.get("label", vehicle_id),
@@ -371,9 +374,9 @@ def assemble_vehicle_positions_feed(
             continue
         # The entity's timestamp falls back to "now" when the ping has none,
         # so staleness is judged on the raw position hash instead.
-        raw_ts = position.from_redis(
-            r.hgetall(keys.position_key(entity["id"]))
-        ).get("timestamp")
+        raw_ts = position.from_redis(r.hgetall(keys.position_key(entity["id"]))).get(
+            "timestamp"
+        )
         if is_position_stale(raw_ts, now=current, max_age_seconds=max_age_seconds):
             stale_excluded += 1
             continue
