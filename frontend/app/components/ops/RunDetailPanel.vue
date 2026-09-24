@@ -93,14 +93,14 @@ const runTransitions = computed(() => {
             Redis claims
           </p>
           <div class="flex flex-wrap gap-2 text-sm">
-            <UBadge variant="subtle" color="neutral">
-              set: {{ run.redis.in_set ?? '—' }}
+            <UBadge variant="subtle" :color="!run.ended && run.redis.in_set === null ? 'warning' : 'neutral'">
+              set: {{ !run.ended && run.redis.in_set === null ? 'not in Redis' : (run.redis.in_set ?? '—') }}
             </UBadge>
             <UBadge variant="subtle" :color="healthColor(run.redis.vehicle_claim_ok)">
-              vehicle claim {{ run.redis.vehicle_claim_ok ? 'ok' : 'mismatch' }}
+              vehicle claim {{ run.redis.vehicle_claim_ok === null ? 'n/a' : (run.redis.vehicle_claim_ok ? 'ok' : 'mismatch') }}
             </UBadge>
             <UBadge variant="subtle" :color="healthColor(run.redis.operator_claim_ok)">
-              operator claim {{ run.redis.operator_claim_ok ? 'ok' : 'mismatch' }}
+              operator claim {{ run.redis.operator_claim_ok === null ? 'n/a' : (run.redis.operator_claim_ok ? 'ok' : 'mismatch') }}
             </UBadge>
           </div>
         </section>

@@ -15,11 +15,15 @@ defineProps<{
       :entities="section.vehicle_positions.entities"
       :stale-excluded="section.vehicle_positions.stale_excluded"
       :max-age-s="section.vehicle_positions.max_age_s"
+      :last-error="section.vehicle_positions.last_error"
+      :last-error-age-s="section.vehicle_positions.last_error_age_s"
     />
     <OpsFeedCard
       label="Trip Updates"
       :age-s="section.trip_updates.last_built_age_s"
       :entities="section.trip_updates.entities"
+      :last-error="section.trip_updates.last_error"
+      :last-error-age-s="section.trip_updates.last_error_age_s"
     />
   </div>
 </template>

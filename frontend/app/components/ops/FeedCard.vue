@@ -5,6 +5,8 @@ const props = defineProps<{
   entities: number | null
   staleExcluded?: number | null
   maxAgeS?: number
+  lastError?: string | null
+  lastErrorAgeS?: number | null
 }>()
 
 // A feed built more than 2x its own polling cadence ago is worth flagging.
@@ -33,6 +35,13 @@ const badgeLabel = computed(() => props.ageS === null ? 'never built' : `built $
     </div>
     <p v-if="staleExcluded !== undefined" class="mt-1 text-xs text-muted">
       {{ staleExcluded ?? '—' }} excluded as stale{{ maxAgeS !== undefined ? ` (max age ${maxAgeS}s)` : '' }}
+    </p>
+    <p
+      v-if="lastError"
+      class="mt-2 truncate text-xs text-error"
+      :title="lastError"
+    >
+      {{ lastError }}<span v-if="lastErrorAgeS !== null && lastErrorAgeS !== undefined"> · {{ formatAgeS(lastErrorAgeS) }}</span>
     </p>
   </div>
 </template>
