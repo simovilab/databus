@@ -115,13 +115,19 @@ const vehiclePositionsSchema = z.object({
   header_timestamp: z.number().nullish(),
   entities: z.number().nullable(),
   stale_excluded: z.number().nullable(),
-  max_age_s: z.number()
+  max_age_s: z.number(),
+  // Short exception type + message from the most recent build failure;
+  // null once the next build succeeds or no failure was ever recorded.
+  last_error: z.string().nullable(),
+  last_error_age_s: z.number().nullable()
 })
 
 const tripUpdatesSchema = z.object({
   last_built_age_s: z.number().nullable(),
   header_timestamp: z.number().nullish(),
-  entities: z.number().nullable()
+  entities: z.number().nullable(),
+  last_error: z.string().nullable(),
+  last_error_age_s: z.number().nullable()
 })
 
 export const feedsSectionSchema = okOrError({

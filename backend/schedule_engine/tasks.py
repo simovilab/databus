@@ -61,7 +61,9 @@ def _record_ops_feed_build(
     """Write ops-monitoring metadata for a just-built GTFS-RT feed.
 
     Read by ops.collectors.feeds. Never allowed to break the feed build:
-    any Redis error here is swallowed and logged.
+    any Redis error here is swallowed and logged. Also clears any
+    `last_error`/`last_error_at` left behind by a previous failed build,
+    since this build just succeeded.
     """
     try:
         mapping: dict[str, int] = {
@@ -73,6 +75,7 @@ def _record_ops_feed_build(
             if value is not None:
                 mapping[field_name] = value
         r.hset(key, mapping=mapping)
+        r.hdel(key, "last_error", "last_error_at")
     except Exception:  # noqa: BLE001 - ops instrumentation must never break the feed
         import logging
 
@@ -81,38 +84,66 @@ def _record_ops_feed_build(
         )
 
 
+def _record_ops_feed_build_error(r: redis.Redis, key: str, exc: Exception) -> None:
+    """Write ops-monitoring failure metadata for a feed build that raised.
+
+    Read by ops.collectors.feeds (`last_error`/`last_error_age_s`) and
+    surfaced in the FEED_STALE warning message. Never allowed to break the
+    re-raise that follows it: any Redis error here is swallowed and logged.
+    """
+    try:
+        message = f"{type(exc).__name__}: {exc}"[:200]
+        r.hset(
+            key,
+            mapping={
+                "last_error": message,
+                "last_error_at": get_current_timestamp(),
+            },
+        )
+    except Exception:  # noqa: BLE001 - ops instrumentation must never break the feed
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to record ops feed-build error metadata for %s", key
+        )
+
+
 @shared_task(queue="schedule_engine")
 def build_vehicle_positions() -> str:
     """Build the VehiclePositions GTFS-RT feed and write it as JSON and protobuf."""
     r = get_redis()
 
-    max_age_s = settings.VEHICLE_POSITION_MAX_AGE_SECONDS
-    feed_message, stale_excluded = assemble_vehicle_positions_feed(
-        cast("RedisLike", r), max_age_seconds=max_age_s
-    )
+    try:
+        max_age_s = settings.VEHICLE_POSITION_MAX_AGE_SECONDS
+        feed_message, stale_excluded = assemble_vehicle_positions_feed(
+            cast("RedisLike", r), max_age_seconds=max_age_s
+        )
 
-    output_dir = settings.BASE_DIR / "feed" / "files"
-    output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir = settings.BASE_DIR / "feed" / "files"
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-    feed_message_json = json.dumps(feed_message)
-    with open(output_dir / "vehicle_positions.json", "w") as f:
-        f.write(feed_message_json)
+        feed_message_json = json.dumps(feed_message)
+        with open(output_dir / "vehicle_positions.json", "w") as f:
+            f.write(feed_message_json)
 
-    feed_dict = json.loads(feed_message_json)
-    feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
-    with open(output_dir / "vehicle_positions.pb", "wb") as f:
-        f.write(feed_message_pb.SerializeToString())
+        feed_dict = json.loads(feed_message_json)
+        feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
+        with open(output_dir / "vehicle_positions.pb", "wb") as f:
+            f.write(feed_message_pb.SerializeToString())
 
-    _record_ops_feed_build(
-        r,
-        "ops:feed:vehicle_positions",
-        header_timestamp=feed_message["header"]["timestamp"],
-        entities=len(feed_message["entity"]),
-        stale_excluded=stale_excluded,
-        max_age_s=max_age_s,
-    )
+        _record_ops_feed_build(
+            r,
+            "ops:feed:vehicle_positions",
+            header_timestamp=feed_message["header"]["timestamp"],
+            entities=len(feed_message["entity"]),
+            stale_excluded=stale_excluded,
+            max_age_s=max_age_s,
+        )
 
-    return f"VehiclePositions built: {len(feed_message['entity'])} entities"
+        return f"VehiclePositions built: {len(feed_message['entity'])} entities"
+    except Exception as exc:  # noqa: BLE001 - re-raised below, error just recorded first
+        _record_ops_feed_build_error(r, "ops:feed:vehicle_positions", exc)
+        raise
 
 
 @shared_task(queue="schedule_engine")
@@ -120,28 +151,32 @@ def build_trip_updates() -> str:
     """Build the TripUpdates GTFS-RT feed, write it as JSON/protobuf, and broadcast status."""
     r = get_redis()
 
-    feed_message = build_trip_updates_feed(cast("RedisLike", r))
+    try:
+        feed_message = build_trip_updates_feed(cast("RedisLike", r))
 
-    runs_in_progress = _smembers(r, "runs:in_progress")
+        runs_in_progress = _smembers(r, "runs:in_progress")
 
-    output_dir = settings.BASE_DIR / "feed" / "files"
-    output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir = settings.BASE_DIR / "feed" / "files"
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-    feed_message_json = json.dumps(feed_message)
-    with open(output_dir / "trip_updates.json", "w") as f:
-        f.write(feed_message_json)
+        feed_message_json = json.dumps(feed_message)
+        with open(output_dir / "trip_updates.json", "w") as f:
+            f.write(feed_message_json)
 
-    feed_dict = json.loads(feed_message_json)
-    feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
-    with open(output_dir / "trip_updates.pb", "wb") as f:
-        f.write(feed_message_pb.SerializeToString())
+        feed_dict = json.loads(feed_message_json)
+        feed_message_pb = json_format.ParseDict(feed_dict, gtfs_rt.FeedMessage())
+        with open(output_dir / "trip_updates.pb", "wb") as f:
+            f.write(feed_message_pb.SerializeToString())
 
-    _record_ops_feed_build(
-        r,
-        "ops:feed:trip_updates",
-        header_timestamp=feed_message["header"]["timestamp"],
-        entities=len(feed_message["entity"]),
-    )
+        _record_ops_feed_build(
+            r,
+            "ops:feed:trip_updates",
+            header_timestamp=feed_message["header"]["timestamp"],
+            entities=len(feed_message["entity"]),
+        )
+    except Exception as exc:  # noqa: BLE001 - re-raised below, error just recorded first
+        _record_ops_feed_build_error(r, "ops:feed:trip_updates", exc)
+        raise
 
     try:
         channel_layer = get_channel_layer()

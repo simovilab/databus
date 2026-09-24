@@ -37,6 +37,40 @@ class TestCollectFeeds:
         assert tu["last_built_age_s"] == 15.0
         assert tu["entities"] == 2
 
+    def test_last_error_fields_present_when_recorded(self, monkeypatch):
+        r = FakeRedis()
+        r.hset(
+            "ops:feed:vehicle_positions",
+            mapping={
+                "last_built_at": 999_990,
+                "header_timestamp": 999_990,
+                "entities": 3,
+                "last_error": "ValueError: bad data",
+                "last_error_at": 999_980,
+            },
+        )
+        monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
+
+        result = collect_feeds(now_epoch=1_000_000)
+
+        vp = result["vehicle_positions"]
+        assert vp["last_error"] == "ValueError: bad data"
+        assert vp["last_error_age_s"] == 20.0
+
+    def test_last_error_fields_null_when_absent(self, monkeypatch):
+        r = FakeRedis()
+        r.hset(
+            "ops:feed:vehicle_positions",
+            mapping={"last_built_at": 999_990, "header_timestamp": 999_990, "entities": 3},
+        )
+        monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
+
+        result = collect_feeds(now_epoch=1_000_000)
+
+        vp = result["vehicle_positions"]
+        assert vp["last_error"] is None
+        assert vp["last_error_age_s"] is None
+
     def test_missing_hashes_return_null_not_sentinels(self, monkeypatch, settings):
         settings.VEHICLE_POSITION_MAX_AGE_SECONDS = 120
         r = FakeRedis()
@@ -53,6 +87,8 @@ class TestCollectFeeds:
         assert vp["entities"] is None
         assert vp["stale_excluded"] is None
         assert vp["max_age_s"] == 120
+        assert vp["last_error"] is None
+        assert vp["last_error_age_s"] is None
         assert vp["header_timestamp"] is None
 
         tu = result["trip_updates"]

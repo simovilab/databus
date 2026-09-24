@@ -107,6 +107,21 @@ class TestFeedStaleWarning:
         warnings = build_warnings(_base_snapshot())
         assert all(w["code"] != "FEED_STALE" for w in warnings)
 
+    def test_stale_feed_with_error_includes_error_text_in_message(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["last_built_age_s"] = 100.0
+        snapshot["feeds"]["vehicle_positions"]["last_error"] = "ValueError: bad data"
+        warnings = build_warnings(snapshot)
+        stale = next(w for w in warnings if w["code"] == "FEED_STALE")
+        assert "ValueError: bad data" in stale["msg"]
+
+    def test_stale_feed_without_error_omits_error_text(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["last_built_age_s"] = 100.0
+        warnings = build_warnings(snapshot)
+        stale = next(w for w in warnings if w["code"] == "FEED_STALE")
+        assert "Last error" not in stale["msg"]
+
 
 class TestFeedNeverBuiltWarning:
     def test_null_age_triggers_never_built_warning_not_stale(self):

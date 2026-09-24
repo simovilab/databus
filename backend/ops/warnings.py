@@ -99,13 +99,19 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                     }
                 )
             elif age > threshold:
+                msg = (
+                    f"{feed_name} has not been rebuilt in {age:.0f}s "
+                    f"(expected every {FEED_BUILD_INTERVAL_S}s)."
+                )
+                last_error = feed.get("last_error")
+                if last_error:
+                    msg += f" Last error: {last_error}"
                 warnings.append(
                     {
                         "level": "warn",
                         "code": "FEED_STALE",
                         "ref": f"feeds.{feed_name}",
-                        "msg": f"{feed_name} has not been rebuilt in {age:.0f}s "
-                        f"(expected every {FEED_BUILD_INTERVAL_S}s).",
+                        "msg": msg,
                     }
                 )
 

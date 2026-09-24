@@ -11,6 +11,11 @@ feed that hasn't built yet (no `ops:feed:*` hash written since the ops
 instrumentation was deployed) reports null for all of those rather than a
 fabricated sentinel age or zero counts. `max_age_s` is always populated
 since it comes from Django settings, not feed-build data.
+
+`last_error` / `last_error_age_s` surface the most recent build failure
+(short exception type + message, cleared on the next successful build);
+both are null when the last build succeeded or no failure was ever
+recorded.
 """
 
 import logging
@@ -46,6 +51,7 @@ def _int_or_none(value: str | None) -> int | None:
 
 
 def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
+    """Assemble the `feeds` section from the `ops:feed:*` Redis hashes."""
     try:
         r = get_redis()
         if now_epoch is None:
@@ -66,11 +72,15 @@ def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
             ),
             # A config value, not feed-build data, so always populated.
             "max_age_s": settings.VEHICLE_POSITION_MAX_AGE_SECONDS,
+            "last_error": vp.get("last_error") or None,
+            "last_error_age_s": _age_s(vp.get("last_error_at"), now_epoch),
         }
         trip_updates = {
             "last_built_age_s": _age_s(tu.get("last_built_at"), now_epoch),
             "header_timestamp": _int_or_none(tu.get("header_timestamp")),
             "entities": _int_or_default(tu.get("entities")) if tu_built else None,
+            "last_error": tu.get("last_error") or None,
+            "last_error_age_s": _age_s(tu.get("last_error_at"), now_epoch),
         }
         return {
             "ok": True,

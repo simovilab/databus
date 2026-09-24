@@ -97,18 +97,25 @@ function buildFeeds() {
       header_timestamp: Math.floor(Date.now() / 1000),
       entities: 34,
       stale_excluded: 2,
-      max_age_s: 120
+      max_age_s: 120,
+      last_error: null,
+      last_error_age_s: null
     },
     trip_updates: neverBuiltWindow
       ? {
           last_built_age_s: null,
           header_timestamp: null,
-          entities: null
+          entities: null,
+          // Demo data for the FEED_STALE-with-error rendering.
+          last_error: 'KeyError: missing trip_id for run 1002',
+          last_error_age_s: Math.round(elapsedS() % 30)
         }
       : {
           last_built_age_s: Math.round(oscillate(12, 10)),
           header_timestamp: Math.floor(Date.now() / 1000),
-          entities: 21
+          entities: 21,
+          last_error: null,
+          last_error_age_s: null
         }
   }
 }
