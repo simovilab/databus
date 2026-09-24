@@ -460,3 +460,109 @@ class TestRedisOrphansWarning:
             for w in warnings
         )
         assert all(w["code"] != "REDIS_ORPHANS" for w in warnings)
+
+
+def _gtfs_schedule(**overrides):
+    schedule = {
+        "ok": True,
+        "feed_id": "f1",
+        "days_until_expiry": 30,
+        "validity_end": "2026-12-31",
+        "service_active_today": True,
+    }
+    schedule.update(overrides)
+    return schedule
+
+
+class TestGtfsScheduleWarnings:
+    def test_no_current_feed_produces_error(self):
+        snapshot = _base_snapshot(
+            gtfs={"schedule": _gtfs_schedule(feed_id=None), "coverage": {"ok": True}}
+        )
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "GTFS_NO_CURRENT_FEED" for w in warnings)
+
+    def test_expired_feed_produces_error(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": _gtfs_schedule(days_until_expiry=-2),
+                "coverage": {"ok": True},
+            }
+        )
+        warnings = build_warnings(snapshot)
+        warning = next(w for w in warnings if w["code"] == "GTFS_EXPIRED")
+        assert warning["level"] == "error"
+
+    def test_expiring_soon_produces_warning(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": _gtfs_schedule(days_until_expiry=5),
+                "coverage": {"ok": True},
+            }
+        )
+        warnings = build_warnings(snapshot)
+        warning = next(w for w in warnings if w["code"] == "GTFS_EXPIRING")
+        assert warning["level"] == "warn"
+
+    def test_far_from_expiry_produces_no_expiry_warning(self):
+        snapshot = _base_snapshot(
+            gtfs={"schedule": _gtfs_schedule(), "coverage": {"ok": True}}
+        )
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] not in ("GTFS_EXPIRED", "GTFS_EXPIRING") for w in warnings)
+
+    def test_no_service_today_produces_warning(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": _gtfs_schedule(service_active_today=False),
+                "coverage": {"ok": True},
+            }
+        )
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "GTFS_NO_SERVICE_TODAY" for w in warnings)
+
+    def test_failing_gtfs_section_produces_section_down(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": {"ok": False, "error": "db down"},
+                "coverage": {"ok": True},
+            }
+        )
+        warnings = build_warnings(snapshot)
+        assert any(
+            w["code"] == "SECTION_DOWN" and w["ref"] == "gtfs.schedule"
+            for w in warnings
+        )
+
+
+class TestRunTripNotInScheduleWarning:
+    def test_run_trip_issue_produces_error_per_run(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": _gtfs_schedule(),
+                "coverage": {
+                    "ok": True,
+                    "run_trip_issues": [
+                        {
+                            "run_id": "run-1",
+                            "trip_id": "bad-trip",
+                            "issue": "trip_not_in_schedule",
+                        }
+                    ],
+                },
+            }
+        )
+        warnings = build_warnings(snapshot)
+        warning = next(w for w in warnings if w["code"] == "RUN_TRIP_NOT_IN_SCHEDULE")
+        assert warning["level"] == "error"
+        assert warning["ref"] == "run-1"
+
+    def test_no_issues_produces_no_warning(self):
+        snapshot = _base_snapshot(
+            gtfs={
+                "schedule": _gtfs_schedule(),
+                "coverage": {"ok": True, "run_trip_issues": []},
+            }
+        )
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "RUN_TRIP_NOT_IN_SCHEDULE" for w in warnings)

@@ -6,6 +6,8 @@ Takes the already-assembled section dicts and produces the top-level
 
 from typing import Any
 
+from django.conf import settings
+
 # A feed is considered stale once its age exceeds this multiple of the
 # scheduler's 15s build interval (see databus/celery.py beat_schedule /
 # ARCHITECTURE.md "Triggers `schedule-engine` every 15 seconds").
@@ -304,5 +306,78 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                         "in-service position sensor(s) failed on the last poll.",
                     }
                 )
+
+    gtfs = snapshot.get("gtfs") or {}
+    for sub_name in ("schedule", "coverage"):
+        sub = gtfs.get(sub_name) or {}
+        if not sub.get("ok", True):
+            warnings.append(
+                {
+                    "level": "error",
+                    "code": "SECTION_DOWN",
+                    "ref": f"gtfs.{sub_name}",
+                    "msg": f"gtfs.{sub_name} is unavailable: "
+                    f"{sub.get('error', 'unknown error')}",
+                }
+            )
+
+    schedule = gtfs.get("schedule") or {}
+    if schedule.get("ok"):
+        if schedule.get("feed_id") is None:
+            warnings.append(
+                {
+                    "level": "error",
+                    "code": "GTFS_NO_CURRENT_FEED",
+                    "ref": "gtfs.schedule",
+                    "msg": "No current GTFS feed is set.",
+                }
+            )
+        else:
+            days_until_expiry = schedule.get("days_until_expiry")
+            if days_until_expiry is not None:
+                if days_until_expiry < 0:
+                    warnings.append(
+                        {
+                            "level": "error",
+                            "code": "GTFS_EXPIRED",
+                            "ref": "gtfs.schedule",
+                            "msg": f"The current GTFS feed expired "
+                            f"{-days_until_expiry} day(s) ago "
+                            f"(valid through {schedule.get('validity_end')}).",
+                        }
+                    )
+                elif days_until_expiry < settings.OPS_GTFS_EXPIRY_WARN_DAYS:
+                    warnings.append(
+                        {
+                            "level": "warn",
+                            "code": "GTFS_EXPIRING",
+                            "ref": "gtfs.schedule",
+                            "msg": f"The current GTFS feed expires in "
+                            f"{days_until_expiry} day(s) "
+                            f"(valid through {schedule.get('validity_end')}).",
+                        }
+                    )
+            if not schedule.get("service_active_today"):
+                warnings.append(
+                    {
+                        "level": "warn",
+                        "code": "GTFS_NO_SERVICE_TODAY",
+                        "ref": "gtfs.schedule",
+                        "msg": "No GTFS service is active today.",
+                    }
+                )
+
+    coverage = gtfs.get("coverage") or {}
+    if coverage.get("ok"):
+        for issue in coverage.get("run_trip_issues") or []:
+            warnings.append(
+                {
+                    "level": "error",
+                    "code": "RUN_TRIP_NOT_IN_SCHEDULE",
+                    "ref": issue.get("run_id"),
+                    "msg": f"Run {issue.get('run_id')} has trip_id "
+                    f"'{issue.get('trip_id')}' ({issue.get('issue')}).",
+                }
+            )
 
     return warnings

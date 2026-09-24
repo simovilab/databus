@@ -23,6 +23,7 @@ CONTRACT_TOP_LEVEL_KEYS = {
     "recent_transitions",
     "tasks",
     "redis_inventory",
+    "gtfs",
 }
 
 
@@ -60,6 +61,28 @@ def _patched_collectors(**overrides):
             "orphan_examples": [],
             "families": [],
         },
+        collect_gtfs_schedule=lambda **kw: {
+            "ok": True,
+            "computed_age_s": 0.0,
+            "feed_id": None,
+            "feed_version": None,
+            "retrieved_at": None,
+            "validity_start": None,
+            "validity_end": None,
+            "days_until_expiry": None,
+            "service_active_today": False,
+            "trips_scheduled_today": 0,
+            "counts": {"routes": 0, "stops": 0, "trips": 0},
+        },
+        collect_gtfs_coverage=lambda **kw: {
+            "ok": True,
+            "computed_age_s": 0.0,
+            "scheduled_now": 0,
+            "tracked_now": 0,
+            "coverage_pct": None,
+            "untracked_trips": [],
+            "run_trip_issues": [],
+        },
     )
     defaults.update(overrides)
     return defaults
@@ -79,6 +102,14 @@ class TestBuildSnapshotShape:
             patch(
                 "ops.snapshot.collect_redis_inventory",
                 patches["collect_redis_inventory"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_schedule",
+                patches["collect_gtfs_schedule"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_coverage",
+                patches["collect_gtfs_coverage"],
             ),
         ):
             result = snapshot_module.build_snapshot()
@@ -102,6 +133,14 @@ class TestBuildSnapshotShape:
             patch(
                 "ops.snapshot.collect_redis_inventory",
                 patches["collect_redis_inventory"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_schedule",
+                patches["collect_gtfs_schedule"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_coverage",
+                patches["collect_gtfs_coverage"],
             ),
         ):
             result = snapshot_module.build_snapshot()
@@ -147,6 +186,14 @@ class TestGetCachedSnapshot:
             patch(
                 "ops.snapshot.collect_redis_inventory",
                 patches["collect_redis_inventory"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_schedule",
+                patches["collect_gtfs_schedule"],
+            ),
+            patch(
+                "ops.snapshot.collect_gtfs_coverage",
+                patches["collect_gtfs_coverage"],
             ),
         ):
             first = snapshot_module.get_cached_snapshot()

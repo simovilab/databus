@@ -335,6 +335,65 @@ export const redisInventorySectionSchema = okOrError({
 export type RedisInventorySection = z.infer<typeof redisInventorySectionSchema>
 
 // ---------------------------------------------------------------------------
+// gtfs.schedule / gtfs.coverage
+// ---------------------------------------------------------------------------
+
+const gtfsEntityCountsSchema = z.object({
+  routes: z.number(),
+  stops: z.number(),
+  trips: z.number()
+})
+
+export const gtfsScheduleSectionSchema = okOrError({
+  computed_age_s: z.number(),
+  feed_id: z.string().nullable(),
+  feed_version: z.string().nullable(),
+  retrieved_at: z.string().nullable(),
+  validity_start: z.string().nullable(),
+  validity_end: z.string().nullable(),
+  days_until_expiry: z.number().nullable(),
+  service_active_today: z.boolean(),
+  trips_scheduled_today: z.number(),
+  counts: gtfsEntityCountsSchema
+})
+export type GtfsScheduleSection = z.infer<typeof gtfsScheduleSectionSchema>
+
+const gtfsUntrackedTripSchema = z.object({
+  trip_id: z.string(),
+  route_id: z.string().nullable(),
+  scheduled_start: z.string(),
+  scheduled_end: z.string()
+})
+
+export const runTripIssueCodeSchema = z.enum([
+  'trip_not_in_schedule',
+  'trip_not_scheduled_today'
+])
+export type RunTripIssueCode = z.infer<typeof runTripIssueCodeSchema>
+
+const runTripIssueSchema = z.object({
+  run_id: z.union([z.string(), z.number()]),
+  trip_id: z.string(),
+  issue: runTripIssueCodeSchema
+})
+
+export const gtfsCoverageSectionSchema = okOrError({
+  computed_age_s: z.number(),
+  scheduled_now: z.number(),
+  tracked_now: z.number(),
+  coverage_pct: z.number().nullable(),
+  untracked_trips: z.array(gtfsUntrackedTripSchema),
+  run_trip_issues: z.array(runTripIssueSchema)
+})
+export type GtfsCoverageSection = z.infer<typeof gtfsCoverageSectionSchema>
+
+export const gtfsSectionSchema = z.object({
+  schedule: gtfsScheduleSectionSchema,
+  coverage: gtfsCoverageSectionSchema
+})
+export type GtfsSection = z.infer<typeof gtfsSectionSchema>
+
+// ---------------------------------------------------------------------------
 // top level
 // ---------------------------------------------------------------------------
 
@@ -348,7 +407,8 @@ export const opsSnapshotSchema = z.object({
   vehicles: vehiclesSectionSchema,
   recent_transitions: recentTransitionsSectionSchema,
   tasks: tasksSectionSchema,
-  redis_inventory: redisInventorySectionSchema
+  redis_inventory: redisInventorySectionSchema,
+  gtfs: gtfsSectionSchema
 })
 export type OpsSnapshot = z.infer<typeof opsSnapshotSchema>
 

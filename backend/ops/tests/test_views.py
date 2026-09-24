@@ -23,6 +23,7 @@ CONTRACT_TOP_LEVEL_KEYS = {
     "recent_transitions",
     "tasks",
     "redis_inventory",
+    "gtfs",
 }
 
 
@@ -68,3 +69,5 @@ class TestSnapshotShape:
             "redis_inventory",
         ):
             assert "ok" in body[section_name]
+        for gtfs_sub_name in ("schedule", "coverage"):
+            assert "ok" in body["gtfs"][gtfs_sub_name]

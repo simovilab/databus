@@ -553,6 +553,56 @@ function buildRedisInventory() {
   }
 }
 
+function buildGtfsSchedule() {
+  const validityEnd = new Date()
+  validityEnd.setDate(validityEnd.getDate() + 65)
+  const daysUntilExpiry = 65
+
+  return {
+    ok: true as const,
+    computed_age_s: Math.round(oscillate(60, 20)),
+    feed_id: 'bucr-20260813',
+    feed_version: 'v.20260813',
+    retrieved_at: new Date(Date.now() - 30 * 86400 * 1000).toISOString(),
+    validity_start: '2026-08-10',
+    validity_end: validityEnd.toISOString().slice(0, 10),
+    days_until_expiry: daysUntilExpiry,
+    service_active_today: true,
+    trips_scheduled_today: 122,
+    counts: { routes: 1, stops: 22, trips: 122 }
+  }
+}
+
+function buildGtfsCoverage() {
+  const scheduledNow = 3
+  const trackedNow = 2
+  return {
+    ok: true as const,
+    computed_age_s: Math.round(oscillate(30, 10)),
+    scheduled_now: scheduledNow,
+    tracked_now: trackedNow,
+    coverage_pct: Math.round((100 * trackedNow) / scheduledNow * 10) / 10,
+    untracked_trips: [
+      {
+        trip_id: 'T-104-PM-2',
+        route_id: 'route-1',
+        scheduled_start: '17:10:00',
+        scheduled_end: '18:05:00'
+      }
+    ],
+    run_trip_issues: [
+      { run_id: '1004', trip_id: 'T-999-GHOST', issue: 'trip_not_in_schedule' as const }
+    ]
+  }
+}
+
+function buildGtfs() {
+  return {
+    schedule: buildGtfsSchedule(),
+    coverage: buildGtfsCoverage()
+  }
+}
+
 function currentStartDate(): string {
   const now = new Date()
   const y = now.getFullYear()
@@ -565,7 +615,8 @@ export function buildOpsFixtureSnapshot(): OpsSnapshot {
   const warnings: OpsSnapshot['warnings'] = [
     { level: 'warn', code: 'RUN_STUCK', ref: '1002', msg: 'Run 1002 has been stuck in Confirmed for over 10 minutes.' },
     { level: 'warn', code: 'SILENT_VEHICLE', ref: 'V-27', msg: 'Vehicle V-27 has not pinged recently.' },
-    { level: 'warn', code: 'REDIS_ORPHANS', ref: 'redis_inventory', msg: '2 orphaned Redis key(s) found (top family: run_hash).' }
+    { level: 'warn', code: 'REDIS_ORPHANS', ref: 'redis_inventory', msg: '2 orphaned Redis key(s) found (top family: run_hash).' },
+    { level: 'error', code: 'RUN_TRIP_NOT_IN_SCHEDULE', ref: '1004', msg: 'Run 1004 has trip_id \'T-999-GHOST\' (trip_not_in_schedule).' }
   ]
 
   return {
@@ -578,6 +629,7 @@ export function buildOpsFixtureSnapshot(): OpsSnapshot {
     vehicles: buildVehicles(),
     recent_transitions: buildRecentTransitions(),
     tasks: buildTasks(),
-    redis_inventory: buildRedisInventory()
+    redis_inventory: buildRedisInventory(),
+    gtfs: buildGtfs()
   }
 }

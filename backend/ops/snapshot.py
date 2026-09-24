@@ -10,6 +10,8 @@ from typing import Any
 from django.core.cache import cache
 
 from ops.collectors.feeds import collect_feeds
+from ops.collectors.gtfs_coverage import collect_gtfs_coverage
+from ops.collectors.gtfs_schedule import collect_gtfs_schedule
 from ops.collectors.redis_inventory import collect_redis_inventory
 from ops.collectors.runs import collect_runs
 from ops.collectors.services import collect_services
@@ -36,6 +38,10 @@ def build_snapshot() -> dict[str, Any]:
     recent_transitions = collect_transitions(redis_client)
     tasks = collect_tasks()
     redis_inventory = collect_redis_inventory(redis_client)
+    gtfs = {
+        "schedule": collect_gtfs_schedule(),
+        "coverage": collect_gtfs_coverage(),
+    }
 
     snapshot = {
         "generated_at": datetime.now(dt_timezone.utc)
@@ -49,6 +55,7 @@ def build_snapshot() -> dict[str, Any]:
         "recent_transitions": recent_transitions,
         "tasks": tasks,
         "redis_inventory": redis_inventory,
+        "gtfs": gtfs,
     }
     snapshot["warnings"] = build_warnings(snapshot)
     return snapshot
