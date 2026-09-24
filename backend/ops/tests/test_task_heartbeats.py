@@ -8,7 +8,7 @@ ever get: `sender` (the task object) and a handful of kwargs.
 from types import SimpleNamespace
 
 from ops import task_heartbeats
-from ops.redis_client import task_heartbeat_key
+from ops.redis_client import TASK_TRACKING_SINCE_KEY, task_heartbeat_key
 from ops.tests.fakes import FakeRedis
 
 TASK_NAME = "realtime_engine.tasks.scan_stale_runs"
@@ -41,6 +41,34 @@ class TestBeatTaskIntervals:
             "schedule_engine.tasks.fetch_schedule"
             not in task_heartbeats.BEAT_TASK_INTERVALS
         )
+
+
+class TestWorkerReady:
+    def test_first_worker_ready_sets_tracking_since(self, monkeypatch):
+        r = FakeRedis()
+        monkeypatch.setattr(task_heartbeats, "get_redis", lambda: r)
+
+        task_heartbeats._on_worker_ready()
+
+        assert r.get(TASK_TRACKING_SINCE_KEY) is not None
+
+    def test_second_worker_ready_does_not_reset_tracking_since(self, monkeypatch):
+        r = FakeRedis()
+        r.set(TASK_TRACKING_SINCE_KEY, 111)
+        monkeypatch.setattr(task_heartbeats, "get_redis", lambda: r)
+
+        task_heartbeats._on_worker_ready()
+
+        assert r.get(TASK_TRACKING_SINCE_KEY) == "111"
+
+    def test_redis_failure_does_not_raise(self, monkeypatch):
+        def _boom():
+            raise ConnectionError("redis down")
+
+        monkeypatch.setattr(task_heartbeats, "get_redis", _boom)
+
+        # Must not raise.
+        task_heartbeats._on_worker_ready()
 
 
 class TestSignalHandlers:

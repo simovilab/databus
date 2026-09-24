@@ -13,8 +13,11 @@ class FakeRedis:
     def get(self, key):
         return self._strings.get(key)
 
-    def set(self, key, value):
+    def set(self, key, value, nx=False):
+        if nx and key in self._strings:
+            return False
         self._strings[key] = str(value)
+        return True
 
     def mget(self, keys):
         return [self._strings.get(key) for key in keys]

@@ -22,12 +22,23 @@ class TestCollectTasks:
 
         assert result["ok"] is True
         assert result["position_poll"] is None
+        assert result["tracking_since_age_s"] is None
         item = result["items"][0]
         assert item["name"] == "realtime_engine.tasks.fetch_positions"
         assert item["interval_s"] == 10.0
         assert item["last_started_age_s"] is None
         assert item["last_status"] is None
         assert item["last_error"] is None
+
+    def test_reads_tracking_since_age(self, monkeypatch):
+        r = FakeRedis()
+        r.set("ops:task:_tracking_since", 999_940)
+        monkeypatch.setattr("ops.collectors.tasks.get_redis", lambda: r)
+        _patch_beat_intervals(monkeypatch, {})
+
+        result = collect_tasks(now_epoch=1_000_000)
+
+        assert result["tracking_since_age_s"] == 60.0
 
     def test_reads_recorded_heartbeat(self, monkeypatch):
         r = FakeRedis()

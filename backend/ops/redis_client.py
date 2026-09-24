@@ -21,6 +21,12 @@ TASK_HEARTBEAT_KEY_PREFIX = "ops:task:"
 # read by ops.collectors.tasks.
 POSITION_POLL_KEY = "ops:poll:positions"
 
+# Set once (SET NX) when heartbeat tracking starts for a worker process,
+# read by ops.collectors.tasks. Lets ops.warnings tell "never run since
+# tracking began" apart from "genuinely overdue" for infrequent tasks
+# (e.g. the once-daily build-schedule) right after a deploy/restart.
+TASK_TRACKING_SINCE_KEY = "ops:task:_tracking_since"
+
 
 def task_heartbeat_key(task_name: str) -> str:
     """Return the `ops:task:<task_name>` hash key for a beat-scheduled task."""
@@ -32,5 +38,6 @@ __all__ = [
     "MQTT_LAST_MESSAGE_AT_KEY",
     "TASK_HEARTBEAT_KEY_PREFIX",
     "POSITION_POLL_KEY",
+    "TASK_TRACKING_SINCE_KEY",
     "task_heartbeat_key",
 ]

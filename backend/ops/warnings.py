@@ -18,6 +18,14 @@ FEED_STALE_MULTIPLIER = 3
 TASK_OVERDUE_MULTIPLIER = 3
 TASK_OVERDUE_MIN_S = 60
 
+# A beat task at this interval or below counts as "frequent" for
+# SCHEDULER_DOWN purposes: if every frequent task is overdue at once, beat
+# itself is almost certainly down. Infrequent tasks (e.g. the once-daily
+# build-schedule, interval 86400s) are excluded from that check since a dead
+# beat wouldn't make them overdue for hours; they still get their own
+# TASK_OVERDUE if genuinely overdue.
+FREQUENT_TASK_MAX_INTERVAL_S = 300
+
 
 def _task_queue_name(task_name: str) -> str | None:
     """Map a beat-scheduled task's dotted name to the Celery queue it runs on."""
@@ -152,6 +160,7 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
     tasks_section = snapshot.get("tasks") or {}
     if tasks_section.get("ok"):
         items = tasks_section.get("items", [])
+        tracking_since_age_s = tasks_section.get("tracking_since_age_s")
         active_queue_names: set[str] = set()
         services_for_tasks = snapshot.get("services") or {}
         if services_for_tasks.get("ok"):
@@ -160,6 +169,7 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                 for worker in celery.get("workers") or []:
                     active_queue_names.update(worker.get("queues") or [])
 
+        judged_items = []
         overdue_items = []
         for item in items:
             queue = _task_queue_name(item.get("name", ""))
@@ -168,40 +178,65 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
             # warning, not a scheduler problem.
             if queue is not None and queue not in active_queue_names:
                 continue
+            judged_items.append(item)
             interval = item.get("interval_s") or 0
             threshold = max(interval * TASK_OVERDUE_MULTIPLIER, TASK_OVERDUE_MIN_S)
             age = item.get("last_started_age_s")
-            if age is None or age > threshold:
+            if age is None:
+                # Never run since heartbeat tracking began. Only overdue if
+                # tracking itself has been running longer than the task's
+                # own threshold — otherwise this is a fresh
+                # worker/deployment and the task simply hasn't had its
+                # first tick yet (e.g. the once-daily build-schedule right
+                # after a restart).
+                if (
+                    tracking_since_age_s is not None
+                    and tracking_since_age_s > threshold
+                ):
+                    overdue_items.append(item)
+            elif age > threshold:
                 overdue_items.append(item)
 
-        if items and len(overdue_items) == len(items):
-            # Every beat task overdue at once is Celery beat itself being
-            # down, not N independent task problems — one consolidated
-            # warning instead of N per-task ones.
+        frequent_items = [
+            item
+            for item in judged_items
+            if (item.get("interval_s") or 0) <= FREQUENT_TASK_MAX_INTERVAL_S
+        ]
+        frequent_overdue = [item for item in overdue_items if item in frequent_items]
+
+        if frequent_items and len(frequent_overdue) == len(frequent_items):
+            # Every frequently-scheduled beat task overdue at once is Celery
+            # beat itself being down, not N independent task problems — one
+            # consolidated warning instead of N per-task ones. Suppress the
+            # per-task TASK_OVERDUE for those frequent tasks; an infrequent
+            # task that's also overdue still gets its own.
             warnings.append(
                 {
                     "level": "error",
                     "code": "SCHEDULER_DOWN",
                     "ref": "tasks",
-                    "msg": "All beat-scheduled tasks are overdue; "
-                    "Celery beat (the scheduler) is likely down.",
+                    "msg": "All frequently-scheduled beat tasks are "
+                    "overdue; Celery beat (the scheduler) is likely down.",
                 }
             )
+            remaining_overdue = [
+                item for item in overdue_items if item not in frequent_items
+            ]
         else:
-            for item in overdue_items:
-                age = item.get("last_started_age_s")
-                age_desc = (
-                    "never run" if age is None else f"last started {age:.0f}s ago"
-                )
-                warnings.append(
-                    {
-                        "level": "error",
-                        "code": "TASK_OVERDUE",
-                        "ref": item.get("name"),
-                        "msg": f"{item.get('name')} is overdue: {age_desc} "
-                        f"(expected every {item.get('interval_s'):.0f}s).",
-                    }
-                )
+            remaining_overdue = overdue_items
+
+        for item in remaining_overdue:
+            age = item.get("last_started_age_s")
+            age_desc = "never run" if age is None else f"last started {age:.0f}s ago"
+            warnings.append(
+                {
+                    "level": "error",
+                    "code": "TASK_OVERDUE",
+                    "ref": item.get("name"),
+                    "msg": f"{item.get('name')} is overdue: {age_desc} "
+                    f"(expected every {item.get('interval_s'):.0f}s).",
+                }
+            )
 
         position_poll = tasks_section.get("position_poll")
         if position_poll and position_poll.get("sensors_in_service", 0) > 0:

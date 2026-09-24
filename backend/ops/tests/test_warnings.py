@@ -162,7 +162,9 @@ class TestRunFlagWarnings:
 
 
 class TestTaskOverdueWarnings:
-    def _snapshot_with_tasks(self, items, position_poll=None):
+    def _snapshot_with_tasks(
+        self, items, position_poll=None, tracking_since_age_s=None
+    ):
         snapshot = _base_snapshot()
         snapshot["services"]["celery"]["workers"] = [
             {
@@ -175,6 +177,7 @@ class TestTaskOverdueWarnings:
             "ok": True,
             "items": items,
             "position_poll": position_poll,
+            "tracking_since_age_s": tracking_since_age_s,
         }
         return snapshot
 
@@ -215,7 +218,29 @@ class TestTaskOverdueWarnings:
         assert overdue[0]["level"] == "error"
         assert all(w["code"] != "SCHEDULER_DOWN" for w in warnings)
 
-    def test_never_run_task_counts_as_overdue(self):
+    def test_never_run_task_not_overdue_before_tracking_threshold(self):
+        # A task that has never run right after a worker/deploy restart
+        # (tracking just started) is not yet overdue — it simply hasn't
+        # had its first tick. Regression test for the false TASK_OVERDUE
+        # bug on infrequent tasks (e.g. the once-daily build-schedule).
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": None,
+                }
+            ],
+            tracking_since_age_s=10.0,
+        )
+        warnings = build_warnings(snapshot)
+        assert all(
+            w["code"] not in ("TASK_OVERDUE", "SCHEDULER_DOWN") for w in warnings
+        )
+
+    def test_never_run_task_without_tracking_marker_not_overdue(self):
+        # tracking_since_age_s missing entirely (e.g. older Redis state) —
+        # fail safe rather than false-alarm.
         snapshot = self._snapshot_with_tasks(
             [
                 {
@@ -226,7 +251,75 @@ class TestTaskOverdueWarnings:
             ]
         )
         warnings = build_warnings(snapshot)
+        assert all(
+            w["code"] not in ("TASK_OVERDUE", "SCHEDULER_DOWN") for w in warnings
+        )
+
+    def test_never_run_task_overdue_once_tracking_exceeds_threshold(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": None,
+                }
+            ],
+            tracking_since_age_s=1000.0,
+        )
+        warnings = build_warnings(snapshot)
         assert any(w["code"] == "SCHEDULER_DOWN" for w in warnings)
+
+    def test_infrequent_overdue_task_alone_does_not_trigger_scheduler_down(self):
+        # Bug 2: with bug 1 fixed, an overdue infrequent task (interval
+        # above FREQUENT_TASK_MAX_INTERVAL_S) must still surface as its own
+        # TASK_OVERDUE and must NOT be conflated into SCHEDULER_DOWN while
+        # frequent tasks are healthy.
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "schedule_engine.tasks.build_schedule",
+                    "interval_s": 86400.0,
+                    "last_started_age_s": 999_999.0,
+                },
+                {
+                    "name": "realtime_engine.tasks.fetch_positions",
+                    "interval_s": 10.0,
+                    "last_started_age_s": 5.0,
+                },
+            ]
+        )
+        warnings = build_warnings(snapshot)
+        overdue = [w for w in warnings if w["code"] == "TASK_OVERDUE"]
+        assert len(overdue) == 1
+        assert overdue[0]["ref"] == "schedule_engine.tasks.build_schedule"
+        assert all(w["code"] != "SCHEDULER_DOWN" for w in warnings)
+
+    def test_scheduler_down_when_all_frequent_tasks_overdue_suppresses_their_warning(
+        self,
+    ):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.fetch_positions",
+                    "interval_s": 10.0,
+                    "last_started_age_s": 500.0,
+                },
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": 500.0,
+                },
+                {
+                    "name": "schedule_engine.tasks.build_schedule",
+                    "interval_s": 86400.0,
+                    "last_started_age_s": None,
+                },
+            ],
+            tracking_since_age_s=10.0,
+        )
+        warnings = build_warnings(snapshot)
+        assert sum(1 for w in warnings if w["code"] == "SCHEDULER_DOWN") == 1
+        assert all(w["code"] != "TASK_OVERDUE" for w in warnings)
 
     def test_all_tasks_overdue_produces_one_scheduler_down_not_per_task(self):
         snapshot = self._snapshot_with_tasks(

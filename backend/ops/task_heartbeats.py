@@ -17,10 +17,10 @@ import logging
 import time
 from typing import Any
 
-from celery.signals import task_failure, task_postrun, task_prerun
+from celery.signals import task_failure, task_postrun, task_prerun, worker_ready
 
 from databus.celery import app as celery_app
-from ops.redis_client import get_redis, task_heartbeat_key
+from ops.redis_client import TASK_TRACKING_SINCE_KEY, get_redis, task_heartbeat_key
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,21 @@ BEAT_TASK_INTERVALS: dict[str, float] = _beat_task_intervals()
 # Bounded in practice: entries are always popped at postrun, and only
 # beat-scheduled task ids are ever inserted.
 _task_start_monotonic: dict[str, float] = {}
+
+
+@worker_ready.connect
+def _on_worker_ready(**kwargs: Any) -> None:
+    """Mark when heartbeat tracking started, once, the first time any worker comes up.
+
+    `SET NX` so a later worker restart doesn't reset the marker: a never-run
+    infrequent task (e.g. the once-daily build-schedule) should only be
+    judged overdue once tracking itself has run longer than that task's own
+    threshold, not every time a worker restarts.
+    """
+    try:
+        get_redis().set(TASK_TRACKING_SINCE_KEY, time.time(), nx=True)
+    except Exception:  # noqa: BLE001 - heartbeat recording must never break startup
+        logger.warning("Failed to record task-tracking-since marker", exc_info=True)
 
 
 @task_prerun.connect

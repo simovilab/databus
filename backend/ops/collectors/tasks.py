@@ -12,7 +12,12 @@ import logging
 import time
 from typing import Any, cast
 
-from ops.redis_client import POSITION_POLL_KEY, get_redis, task_heartbeat_key
+from ops.redis_client import (
+    POSITION_POLL_KEY,
+    TASK_TRACKING_SINCE_KEY,
+    get_redis,
+    task_heartbeat_key,
+)
 from ops.task_heartbeats import BEAT_TASK_INTERVALS
 
 logger = logging.getLogger(__name__)
@@ -52,7 +57,7 @@ def collect_tasks(now_epoch: float | None = None) -> dict[str, Any]:
         if poll_hash:
             try:
                 failures = json.loads(poll_hash.get("failures_json") or "[]")
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 failures = []
             position_poll = {
                 "sensors_active": int(poll_hash.get("sensors_active", 0)),
@@ -67,7 +72,13 @@ def collect_tasks(now_epoch: float | None = None) -> dict[str, Any]:
         else:
             position_poll = None
 
-        return {"ok": True, "items": items, "position_poll": position_poll}
+        tracking_since = cast("str | None", r.get(TASK_TRACKING_SINCE_KEY))
+        return {
+            "ok": True,
+            "items": items,
+            "position_poll": position_poll,
+            "tracking_since_age_s": _age_s(tracking_since, now_epoch),
+        }
     except Exception as exc:  # noqa: BLE001 - isolate this section only
         logger.exception("ops.collectors.tasks: failed")
         return {"ok": False, "error": str(exc)[:200]}
