@@ -7,7 +7,7 @@ unreachable) never breaks the others or the rest of the snapshot.
 
 import logging
 import time
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 from django.db import connection
@@ -49,7 +49,7 @@ def collect_redis() -> dict[str, Any]:
         start = time.monotonic()
         r.ping()
         latency_ms = round((time.monotonic() - start) * 1000, 1)
-        info = r.info()
+        info = cast("dict[str, Any]", r.info())
         used_memory_mb = round(info.get("used_memory", 0) / (1024 * 1024), 1)
         keys = r.dbsize()
         return {
@@ -113,7 +113,7 @@ def collect_mqtt(now_epoch: float | None = None) -> dict[str, Any]:
     """Report the age of the last MQTT message seen, per `MQTT_LAST_MESSAGE_AT_KEY`."""
     try:
         r = get_redis()
-        last = r.get(MQTT_LAST_MESSAGE_AT_KEY)
+        last = cast("str | None", r.get(MQTT_LAST_MESSAGE_AT_KEY))
         if last is None:
             return {"ok": True, "last_message_age_s": None}
         if now_epoch is None:

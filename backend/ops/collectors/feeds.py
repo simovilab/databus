@@ -20,7 +20,7 @@ recorded.
 
 import logging
 import time
-from typing import Any
+from typing import Any, cast
 
 from django.conf import settings
 
@@ -57,8 +57,8 @@ def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
         if now_epoch is None:
             now_epoch = time.time()
 
-        vp = r.hgetall(_VP_KEY) or {}
-        tu = r.hgetall(_TU_KEY) or {}
+        vp = cast("dict[str, str]", r.hgetall(_VP_KEY)) or {}
+        tu = cast("dict[str, str]", r.hgetall(_TU_KEY)) or {}
 
         vp_built = bool(vp.get("last_built_at"))
         tu_built = bool(tu.get("last_built_at"))

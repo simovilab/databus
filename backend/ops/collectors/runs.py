@@ -250,10 +250,10 @@ def collect_runs(redis_client) -> dict[str, Any]:
 
         cutoff = now - timedelta(seconds=recently_ended_window_s)
         recently_ended = []
-        for run in terminal_runs:
-            reference = run.last_event_at or run.latest_transition_at
+        for terminal_run in terminal_runs:
+            reference = terminal_run.last_event_at or terminal_run.latest_transition_at
             if reference is not None and reference >= cutoff:
-                recently_ended.append(run)
+                recently_ended.append(terminal_run)
 
         try:
             in_progress_set = redis_client.smembers("runs:in_progress") or set()
@@ -273,9 +273,9 @@ def collect_runs(redis_client) -> dict[str, Any]:
         # per run.
         all_vehicle_ids: set[str] = set()
         all_operator_ids: set[str] = set()
-        for run in included_runs:
-            all_vehicle_ids.update(str(v.id) for v in run.vehicle.all())
-            all_operator_ids.update(str(o.id) for o in run.operator.all())
+        for claim_run in included_runs:
+            all_vehicle_ids.update(str(v.id) for v in claim_run.vehicle.all())
+            all_operator_ids.update(str(o.id) for o in claim_run.operator.all())
 
         vehicle_current_run: dict[str, str | None] = {}
         if all_vehicle_ids:
@@ -360,9 +360,13 @@ def collect_runs(redis_client) -> dict[str, Any]:
                 operator_claim_ok=operator_claim_ok,
             )
             items.append(item)
-            counts_by_state[run.run_lifecycle_state] = (
-                counts_by_state.get(run.run_lifecycle_state, 0) + 1
-            )
+            # run_lifecycle_state is nullable on the model (Run.run_lifecycle_state);
+            # in practice every persisted run has one (default REQUESTED), but a
+            # None here would corrupt counts_by_state's keys, so skip it.
+            if run.run_lifecycle_state is not None:
+                counts_by_state[run.run_lifecycle_state] = (
+                    counts_by_state.get(run.run_lifecycle_state, 0) + 1
+                )
 
         return {
             "ok": True,
