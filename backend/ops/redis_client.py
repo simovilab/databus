@@ -13,6 +13,12 @@ from schedule_engine.tasks import get_redis
 # drift on the key string.
 MQTT_LAST_MESSAGE_AT_KEY = "ops:mqtt:last_message_at"
 
+# Capped list (LPUSH + LTRIM) of the most recent MQTT messages the consumer
+# saw and what it did with each, written by realtime_engine.mqtt, read by
+# ops.collectors.services.collect_mqtt. Newest first.
+MQTT_RECENT_KEY = "ops:mqtt:recent"
+MQTT_RECENT_CAP = 50
+
 # Written by ops.task_heartbeats' Celery signal handlers, one hash per
 # beat-scheduled task name, read by ops.collectors.tasks.
 TASK_HEARTBEAT_KEY_PREFIX = "ops:task:"
@@ -36,6 +42,8 @@ def task_heartbeat_key(task_name: str) -> str:
 __all__ = [
     "get_redis",
     "MQTT_LAST_MESSAGE_AT_KEY",
+    "MQTT_RECENT_KEY",
+    "MQTT_RECENT_CAP",
     "TASK_HEARTBEAT_KEY_PREFIX",
     "POSITION_POLL_KEY",
     "TASK_TRACKING_SINCE_KEY",

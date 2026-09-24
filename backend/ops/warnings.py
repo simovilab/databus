@@ -26,6 +26,11 @@ TASK_OVERDUE_MIN_S = 60
 # TASK_OVERDUE if genuinely overdue.
 FREQUENT_TASK_MAX_INTERVAL_S = 300
 
+# MQTT_ALL_DROPPED fires when the last N recent-message entries are all
+# non-accepted — a smaller run than MQTT_RECENT_CAP so it can fire well
+# before the whole capped list has cycled.
+MQTT_ALL_DROPPED_WINDOW = 10
+
 
 def _task_queue_name(task_name: str) -> str | None:
     """Map a beat-scheduled task's dotted name to the Celery queue it runs on."""
@@ -106,6 +111,27 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                     "msg": "No MQTT message has ever been recorded.",
                 }
             )
+        if mqtt.get("ok"):
+            recent = mqtt.get("recent") or []
+            last_n = recent[:MQTT_ALL_DROPPED_WINDOW]
+            if len(last_n) >= MQTT_ALL_DROPPED_WINDOW and all(
+                item.get("verdict") != "accepted" for item in last_n
+            ):
+                reason_counts: dict[str, int] = {}
+                for item in last_n:
+                    reason = item.get("reason") or "unknown"
+                    reason_counts[reason] = reason_counts.get(reason, 0) + 1
+                dominant_reason = max(reason_counts, key=lambda r: reason_counts[r])
+                warnings.append(
+                    {
+                        "level": "warn",
+                        "code": "MQTT_ALL_DROPPED",
+                        "ref": "services.mqtt",
+                        "msg": f"The last {len(last_n)} MQTT messages were all "
+                        f"dropped or errored (most common reason: "
+                        f"{dominant_reason}).",
+                    }
+                )
 
     feeds = snapshot.get("feeds") or {}
     if feeds.get("ok"):

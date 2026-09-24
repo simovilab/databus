@@ -143,7 +143,9 @@ def test_valid_position_does_not_call_producers_or_detect_inline(monkeypatch):
         patch("realtime_engine.tasks.process_position_update") as mock_task,
         patch("runs.domain.detection.dispatch.detect_from_telemetry") as mock_detect,
         patch("runs.domain.progression.producer.produce_stop_status") as mock_produce,
-        patch("runs.domain.progression.stop_times.produce_stop_times") as mock_stop_times,
+        patch(
+            "runs.domain.progression.stop_times.produce_stop_times"
+        ) as mock_stop_times,
     ):
         mock_task.delay = MagicMock()
         _handle_telemetry(VEHICLE_ID, "position", _encode(_VALID_POSITION))
@@ -333,7 +335,9 @@ _STOPPED_AT_STATUS = {
 def _fake_task_redis(position_raw: dict | None = None) -> MagicMock:
     """Redis mock for task tests: hgetall returns position hash."""
     r = MagicMock()
-    r.hgetall.return_value = position_raw if position_raw is not None else _POSITION_RAW_REDIS
+    r.hgetall.return_value = (
+        position_raw if position_raw is not None else _POSITION_RAW_REDIS
+    )
     return r
 
 
@@ -363,9 +367,18 @@ def test_task_calls_producers_and_detectors_in_order(monkeypatch):
         call_log.append("produce_stop_times")
 
     with (
-        patch("runs.domain.progression.producer.produce_stop_status", side_effect=mock_produce_stop_status),
-        patch("runs.domain.detection.dispatch.detect_from_telemetry", side_effect=mock_detect),
-        patch("runs.domain.progression.stop_times.produce_stop_times", side_effect=mock_produce_stop_times),
+        patch(
+            "runs.domain.progression.producer.produce_stop_status",
+            side_effect=mock_produce_stop_status,
+        ),
+        patch(
+            "runs.domain.detection.dispatch.detect_from_telemetry",
+            side_effect=mock_detect,
+        ),
+        patch(
+            "runs.domain.progression.stop_times.produce_stop_times",
+            side_effect=mock_produce_stop_times,
+        ),
     ):
         process_position_update(RUN_ID, VEHICLE_ID)
 
@@ -392,10 +405,14 @@ def test_task_skips_progression_detection_when_stop_status_is_none(monkeypatch):
     detect_calls = []
 
     with (
-        patch("runs.domain.progression.producer.produce_stop_status", return_value=None),
+        patch(
+            "runs.domain.progression.producer.produce_stop_status", return_value=None
+        ),
         patch(
             "runs.domain.detection.dispatch.detect_from_telemetry",
-            side_effect=lambda run_id, vehicle_id, leaf, data: detect_calls.append(leaf),
+            side_effect=lambda run_id, vehicle_id, leaf, data: detect_calls.append(
+                leaf
+            ),
         ),
         patch("runs.domain.progression.stop_times.produce_stop_times"),
     ):
@@ -418,10 +435,14 @@ def test_task_skips_position_detection_when_position_hash_empty(monkeypatch):
     detect_calls = []
 
     with (
-        patch("runs.domain.progression.producer.produce_stop_status", return_value=None),
+        patch(
+            "runs.domain.progression.producer.produce_stop_status", return_value=None
+        ),
         patch(
             "runs.domain.detection.dispatch.detect_from_telemetry",
-            side_effect=lambda run_id, vehicle_id, leaf, data: detect_calls.append(leaf),
+            side_effect=lambda run_id, vehicle_id, leaf, data: detect_calls.append(
+                leaf
+            ),
         ),
         patch("runs.domain.progression.stop_times.produce_stop_times"),
     ):
@@ -443,7 +464,10 @@ def test_task_producer_exception_does_not_propagate(monkeypatch):
     monkeypatch.setattr(tasks_module, "redis_client", fake_r)
 
     with (
-        patch("runs.domain.progression.producer.produce_stop_status", side_effect=RuntimeError("boom")),
+        patch(
+            "runs.domain.progression.producer.produce_stop_status",
+            side_effect=RuntimeError("boom"),
+        ),
         patch("runs.domain.detection.dispatch.detect_from_telemetry"),
         patch("runs.domain.progression.stop_times.produce_stop_times"),
     ):
@@ -474,8 +498,13 @@ def test_task_position_detection_receives_speed_from_redis(monkeypatch):
             received_data.update(data)
 
     with (
-        patch("runs.domain.progression.producer.produce_stop_status", return_value=None),
-        patch("runs.domain.detection.dispatch.detect_from_telemetry", side_effect=capture_detect),
+        patch(
+            "runs.domain.progression.producer.produce_stop_status", return_value=None
+        ),
+        patch(
+            "runs.domain.detection.dispatch.detect_from_telemetry",
+            side_effect=capture_detect,
+        ),
         patch("runs.domain.progression.stop_times.produce_stop_times"),
     ):
         process_position_update(RUN_ID, VEHICLE_ID)
@@ -497,9 +526,13 @@ class _FakeMqttMessage:
 
 
 def test_on_message_records_liveness_key(monkeypatch):
+    # Liveness is now written in the same pipeline as the ops:mqtt:recent
+    # event (see _record_mqtt_event), not as a standalone r.set call.
     from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
 
     fake_r = _fake_redis()
+    pipe = MagicMock()
+    fake_r.pipeline.return_value = pipe
     monkeypatch.setattr(mqtt_module, "r", fake_r)
     monkeypatch.setattr(mqtt_module, "now", _fake_now)
 
@@ -510,11 +543,11 @@ def test_on_message_records_liveness_key(monkeypatch):
         )
         mqtt_module._on_message(None, None, msg)
 
-    assert fake_r.set.call_count >= 1
     liveness_calls = [
-        c for c in fake_r.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
+        c for c in pipe.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
     ]
     assert len(liveness_calls) == 1
+    pipe.execute.assert_called_once()
 
 
 def test_on_message_records_liveness_even_for_unroutable_message(monkeypatch):
@@ -522,20 +555,22 @@ def test_on_message_records_liveness_even_for_unroutable_message(monkeypatch):
     from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
 
     fake_r = _fake_redis()
+    pipe = MagicMock()
+    fake_r.pipeline.return_value = pipe
     monkeypatch.setattr(mqtt_module, "r", fake_r)
 
     msg = _FakeMqttMessage("transit/vehicle/unknown-topic", b"{}")
     mqtt_module._on_message(None, None, msg)
 
     liveness_calls = [
-        c for c in fake_r.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
+        c for c in pipe.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
     ]
     assert len(liveness_calls) == 1
 
 
 def test_on_message_liveness_redis_failure_does_not_propagate(monkeypatch):
     fake_r = _fake_redis()
-    fake_r.set.side_effect = ConnectionError("redis down")
+    fake_r.pipeline.side_effect = ConnectionError("redis down")
     monkeypatch.setattr(mqtt_module, "r", fake_r)
 
     msg = _FakeMqttMessage("transit/vehicle/unknown-topic", b"{}")

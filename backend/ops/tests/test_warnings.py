@@ -61,6 +61,38 @@ class TestMqttSilentWarning:
         assert any(w["code"] == "MQTT_SILENT" for w in warnings)
 
 
+class TestMqttAllDroppedWarning:
+    def _recent(self, verdict: str, reason: str, count: int) -> list[dict]:
+        return [{"verdict": verdict, "reason": reason} for _ in range(count)]
+
+    def test_ten_non_accepted_triggers_warning_with_dominant_reason(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["mqtt"]["recent"] = self._recent(
+            "dropped_no_current_run", "no active run for vehicle", 10
+        )
+        warnings = build_warnings(snapshot)
+        dropped = [w for w in warnings if w["code"] == "MQTT_ALL_DROPPED"]
+        assert len(dropped) == 1
+        assert "no active run for vehicle" in dropped[0]["msg"]
+        assert dropped[0]["level"] == "warn"
+
+    def test_one_accepted_among_last_ten_suppresses_warning(self):
+        snapshot = _base_snapshot()
+        recent = self._recent("dropped_no_current_run", "no active run for vehicle", 9)
+        recent.append({"verdict": "accepted", "reason": ""})
+        snapshot["services"]["mqtt"]["recent"] = recent
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "MQTT_ALL_DROPPED" for w in warnings)
+
+    def test_fewer_than_ten_entries_suppresses_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["mqtt"]["recent"] = self._recent(
+            "dropped_no_current_run", "no active run for vehicle", 9
+        )
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "MQTT_ALL_DROPPED" for w in warnings)
+
+
 class TestQueueNoConsumerWarning:
     def test_queue_with_no_consumers_triggers_warning(self):
         snapshot = _base_snapshot()

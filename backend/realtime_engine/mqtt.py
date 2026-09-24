@@ -31,7 +31,7 @@ from celery import bootsteps
 from django.utils.timezone import now
 
 from databus.redis_client import create_redis_client
-from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
+from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY, MQTT_RECENT_CAP, MQTT_RECENT_KEY
 from runs.domain.telemetry import keys, occupancy, position
 
 logger = logging.getLogger(__name__)
@@ -72,16 +72,86 @@ def _get(key: str) -> str | None:
     return cast("str | None", r.get(key))
 
 
-def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
+def _kind_for_leaf(leaf: str) -> str:
+    """Map a topic leaf to the closed `kind` set the ops UI shows."""
+    return leaf if leaf in ("position", "occupancy") else "unknown"
+
+
+def _position_payload_summary(data: dict) -> dict[str, Any]:
+    """Bounded, non-sensitive summary of a position payload for `ops:mqtt:recent`."""
+    fields = (position.LATITUDE, position.LONGITUDE, position.SPEED, position.TIMESTAMP)
+    return {field: data[field] for field in fields if field in data}
+
+
+def _occupancy_payload_summary(occ_payload: dict) -> dict[str, Any]:
+    """Bounded summary of an occupancy payload — only the server-computed status."""
+    return {occupancy.OCCUPANCY_STATUS: occ_payload.get(occupancy.OCCUPANCY_STATUS)}
+
+
+def _record_mqtt_event(
+    *,
+    topic: str | None,
+    vehicle_id: str | None,
+    kind: str,
+    verdict: str,
+    reason: str,
+    run_id: str | None = None,
+    payload_summary: dict[str, Any] | None = None,
+) -> None:
+    """Record one message's fate to the capped `ops:mqtt:recent` list.
+
+    Hot path: one pipelined round trip (liveness SET + LPUSH + LTRIM). Never
+    let a Redis failure break message handling — catch, log, move on, same
+    contract as the liveness SET it replaces/absorbs.
+    """
+    at = time.time()
+    record = {
+        "at": at,
+        "topic": topic,
+        "vehicle_id": vehicle_id,
+        "kind": kind,
+        "verdict": verdict,
+        "reason": reason,
+        "run_id": run_id,
+        "payload_summary": payload_summary,
+    }
+    try:
+        pipe = r.pipeline()
+        pipe.set(MQTT_LAST_MESSAGE_AT_KEY, at)
+        pipe.lpush(MQTT_RECENT_KEY, json.dumps(record))
+        pipe.ltrim(MQTT_RECENT_KEY, 0, MQTT_RECENT_CAP - 1)
+        pipe.execute()
+    except Exception:  # noqa: BLE001 - recording must never break ingestion
+        logger.warning("Failed to record MQTT event", exc_info=True)
+
+
+def _handle_telemetry(
+    vehicle_id: str, leaf: str, payload_bytes: bytes, topic: str | None = None
+) -> None:
+    kind = _kind_for_leaf(leaf)
     try:
         data = json.loads(payload_bytes)
-    except (json.JSONDecodeError, ValueError):
+    except json.JSONDecodeError, ValueError:
         logger.warning("Non-JSON payload on vehicle %s/%s — ignored", vehicle_id, leaf)
+        _record_mqtt_event(
+            topic=topic,
+            vehicle_id=vehicle_id,
+            kind=kind,
+            verdict="dropped_invalid_payload",
+            reason="non-JSON payload",
+        )
         return
 
     run_id = _get(keys.current_run_key(vehicle_id))
     if not run_id:
         logger.debug("No active run for vehicle %s — dropping %s", vehicle_id, leaf)
+        _record_mqtt_event(
+            topic=topic,
+            vehicle_id=vehicle_id,
+            kind=kind,
+            verdict="dropped_no_current_run",
+            reason="no active run for vehicle",
+        )
         return
 
     if leaf == "position":
@@ -93,13 +163,23 @@ def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
                 vehicle_id,
                 data,
             )
+            _record_mqtt_event(
+                topic=topic,
+                vehicle_id=vehicle_id,
+                kind=kind,
+                verdict="dropped_invalid_payload",
+                reason="invalid position payload",
+                run_id=run_id,
+            )
             return
         r.hset(keys.position_key(vehicle_id), mapping=mapping)
         # Heavy work (map-matching, projection, detection) runs off the network
         # thread. Enqueue after the HSET so the task always reads at least the
         # value we just wrote.
         from realtime_engine.tasks import process_position_update
+
         process_position_update.delay(run_id, vehicle_id)
+        payload_summary = _position_payload_summary(data)
 
     elif leaf == "occupancy":
         # occupancy_status is server policy — discard any edge-sent value and
@@ -107,14 +187,10 @@ def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
         raw_pct = data.get("occupancy_percentage")
         try:
             pct = int(raw_pct) if raw_pct is not None else None
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             pct = None
 
-        occ_payload = {
-            k: v
-            for k, v in data.items()
-            if k != occupancy.OCCUPANCY_STATUS
-        }
+        occ_payload = {k: v for k, v in data.items() if k != occupancy.OCCUPANCY_STATUS}
         occ_payload[occupancy.OCCUPANCY_STATUS] = occupancy.classify_status(pct)
 
         try:
@@ -125,8 +201,17 @@ def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
                 vehicle_id,
                 data,
             )
+            _record_mqtt_event(
+                topic=topic,
+                vehicle_id=vehicle_id,
+                kind=kind,
+                verdict="dropped_invalid_payload",
+                reason="invalid occupancy payload",
+                run_id=run_id,
+            )
             return
         r.hset(keys.occupancy_key(vehicle_id), mapping=mapping)
+        payload_summary = _occupancy_payload_summary(occ_payload)
 
     else:
         # Unknown leaf (e.g. legacy 'progression' still published by simulator).
@@ -135,6 +220,14 @@ def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
             "Unknown telemetry leaf '%s' for vehicle %s — dropped",
             leaf,
             vehicle_id,
+        )
+        _record_mqtt_event(
+            topic=topic,
+            vehicle_id=vehicle_id,
+            kind=kind,
+            verdict="dropped_unknown_leaf",
+            reason=f"unknown telemetry leaf '{leaf}'",
+            run_id=run_id,
         )
         return
 
@@ -149,7 +242,18 @@ def _handle_telemetry(vehicle_id: str, leaf: str, payload_bytes: bytes) -> None:
     # reach detect_from_telemetry for correct lifecycle transitions.
     if leaf == "occupancy":
         from runs.domain.detection.dispatch import detect_from_telemetry
+
         detect_from_telemetry(run_id, vehicle_id, leaf, data)
+
+    _record_mqtt_event(
+        topic=topic,
+        vehicle_id=vehicle_id,
+        kind=kind,
+        verdict="accepted",
+        reason="",
+        run_id=run_id,
+        payload_summary=payload_summary,
+    )
 
 
 def _on_connect(
@@ -165,29 +269,31 @@ def _on_connect(
         logger.error("MQTT connection refused: rc=%d", rc)
 
 
-def _record_mqtt_liveness() -> None:
-    """Record that a message was just received, for the ops MQTT_SILENT check.
-
-    Hot-path: a single cheap SET. Never let a Redis failure break message
-    handling — catch, log at warning, and move on.
-    """
-    try:
-        r.set(MQTT_LAST_MESSAGE_AT_KEY, time.time())
-    except Exception:  # noqa: BLE001 - liveness recording must never break ingestion
-        logger.warning("Failed to record MQTT liveness key", exc_info=True)
-
-
 def _on_message(client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
     """Route an incoming MQTT message to `_handle_telemetry`, logging any failure."""
-    _record_mqtt_liveness()
-    vehicle_id = _vehicle_id_from_topic(msg.topic)
-    leaf = _leaf_from_topic(msg.topic)
+    topic = msg.topic
+    vehicle_id = _vehicle_id_from_topic(topic)
+    leaf = _leaf_from_topic(topic)
     if not vehicle_id or not leaf:
+        _record_mqtt_event(
+            topic=topic,
+            vehicle_id=vehicle_id,
+            kind="unknown",
+            verdict="dropped_bad_topic",
+            reason="topic did not match transit/vehicle/<id>/<leaf>",
+        )
         return
     try:
-        _handle_telemetry(vehicle_id, leaf, msg.payload)
+        _handle_telemetry(vehicle_id, leaf, msg.payload, topic=topic)
     except Exception:
         logger.exception("Telemetry handling failed for %s/%s", vehicle_id, leaf)
+        _record_mqtt_event(
+            topic=topic,
+            vehicle_id=vehicle_id,
+            kind=_kind_for_leaf(leaf),
+            verdict="error",
+            reason="unhandled exception during telemetry handling",
+        )
 
 
 def build_client() -> mqtt.Client:

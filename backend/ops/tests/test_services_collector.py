@@ -119,6 +119,8 @@ class TestCollectMqtt:
             result = collect_mqtt()
         assert result["ok"] is True
         assert result["last_message_age_s"] is None
+        assert result["recent"] == []
+        assert result["verdict_counts"] == {}
 
     def test_ok_with_recent_message(self):
         r = FakeRedis()
@@ -135,6 +137,59 @@ class TestCollectMqtt:
         ):
             result = collect_mqtt()
         assert result["ok"] is False
+
+    def test_recent_and_verdict_counts_decoded_newest_first(self):
+        import json
+
+        r = FakeRedis()
+        r.lpush(
+            "ops:mqtt:recent",
+            json.dumps(
+                {
+                    "at": 999_990,
+                    "topic": "transit/vehicle/v1/position",
+                    "vehicle_id": "v1",
+                    "kind": "position",
+                    "verdict": "accepted",
+                    "reason": "",
+                    "run_id": "run-1",
+                    "payload_summary": {"latitude": 1.0},
+                }
+            ),
+        )
+        r.lpush(
+            "ops:mqtt:recent",
+            json.dumps(
+                {
+                    "at": 999_995,
+                    "topic": "transit/vehicle/v2/position",
+                    "vehicle_id": "v2",
+                    "kind": "position",
+                    "verdict": "dropped_no_current_run",
+                    "reason": "no active run for vehicle",
+                    "run_id": None,
+                    "payload_summary": None,
+                }
+            ),
+        )
+        with patch("ops.collectors.services.get_redis", return_value=r):
+            result = collect_mqtt(now_epoch=1_000_000)
+
+        assert [item["vehicle_id"] for item in result["recent"]] == ["v2", "v1"]
+        assert result["recent"][0]["age_s"] == 5.0
+        assert result["recent"][1]["age_s"] == 10.0
+        assert result["verdict_counts"] == {
+            "dropped_no_current_run": 1,
+            "accepted": 1,
+        }
+
+    def test_malformed_entry_is_skipped(self):
+        r = FakeRedis()
+        r.lpush("ops:mqtt:recent", "not json")
+        with patch("ops.collectors.services.get_redis", return_value=r):
+            result = collect_mqtt(now_epoch=1_000_000)
+        assert result["ok"] is True
+        assert result["recent"] == []
 
 
 class TestCollectServicesIsolation:

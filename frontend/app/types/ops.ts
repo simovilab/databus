@@ -92,9 +92,36 @@ const celerySchema = z.object({
   workers: z.array(celeryWorkerSchema).nullish()
 })
 
+export const mqttVerdictSchema = z.enum([
+  'accepted',
+  'dropped_no_current_run',
+  'dropped_bad_topic',
+  'dropped_invalid_payload',
+  'dropped_unknown_leaf',
+  'error'
+])
+export type MqttVerdict = z.infer<typeof mqttVerdictSchema>
+
+export const mqttKindSchema = z.enum(['position', 'occupancy', 'unknown'])
+export type MqttKind = z.infer<typeof mqttKindSchema>
+
+const mqttRecentItemSchema = z.object({
+  age_s: z.number().nullable(),
+  topic: z.string().nullable(),
+  vehicle_id: z.union([z.string(), z.number()]).nullable(),
+  kind: mqttKindSchema,
+  verdict: mqttVerdictSchema,
+  reason: z.string().nullable(),
+  run_id: z.union([z.string(), z.number()]).nullable(),
+  payload_summary: z.record(z.string(), z.union([z.string(), z.number()])).nullable()
+})
+export type MqttRecentItem = z.infer<typeof mqttRecentItemSchema>
+
 const mqttSchema = z.object({
   ok: z.boolean(),
-  last_message_age_s: z.number().nullish()
+  last_message_age_s: z.number().nullish(),
+  recent: z.array(mqttRecentItemSchema).nullish(),
+  verdict_counts: z.record(z.string(), z.number()).nullish()
 })
 
 export const servicesSectionSchema = okOrError({

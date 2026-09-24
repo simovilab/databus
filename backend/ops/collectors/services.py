@@ -5,6 +5,7 @@ own try/except so a single failing dependency (e.g. Redis down, RabbitMQ
 unreachable) never breaks the others or the rest of the snapshot.
 """
 
+import json
 import logging
 import time
 from typing import Any, cast
@@ -13,7 +14,12 @@ from django.conf import settings
 from django.db import connection
 
 from databus.celery import app as celery_app
-from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY, get_redis
+from ops.redis_client import (
+    MQTT_LAST_MESSAGE_AT_KEY,
+    MQTT_RECENT_CAP,
+    MQTT_RECENT_KEY,
+    get_redis,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,17 +115,61 @@ def collect_celery() -> dict[str, Any]:
         return _fail(exc, "celery")
 
 
+def _mqtt_recent_entries(
+    r: Any, now_epoch: float
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Read+decode `ops:mqtt:recent`, newest first, with server-computed ages.
+
+    A malformed entry (should never happen — we control the writer) is
+    skipped rather than failing the whole `mqtt` section.
+    """
+    raw_entries = cast("list[str]", r.lrange(MQTT_RECENT_KEY, 0, MQTT_RECENT_CAP - 1))
+    recent: list[dict[str, Any]] = []
+    verdict_counts: dict[str, int] = {}
+    for raw in raw_entries:
+        try:
+            entry = json.loads(raw)
+        except json.JSONDecodeError, ValueError:
+            continue
+        verdict = entry.get("verdict", "error")
+        verdict_counts[verdict] = verdict_counts.get(verdict, 0) + 1
+        at = entry.get("at")
+        age_s = None if at is None else round(max(now_epoch - float(at), 0.0), 1)
+        recent.append(
+            {
+                "age_s": age_s,
+                "topic": entry.get("topic"),
+                "vehicle_id": entry.get("vehicle_id"),
+                "kind": entry.get("kind"),
+                "verdict": verdict,
+                "reason": entry.get("reason"),
+                "run_id": entry.get("run_id"),
+                "payload_summary": entry.get("payload_summary"),
+            }
+        )
+    return recent, verdict_counts
+
+
 def collect_mqtt(now_epoch: float | None = None) -> dict[str, Any]:
-    """Report the age of the last MQTT message seen, per `MQTT_LAST_MESSAGE_AT_KEY`."""
+    """Report last-message age plus recent messages and verdict counts.
+
+    `last_message_age_s` is per `MQTT_LAST_MESSAGE_AT_KEY`; `recent`/
+    `verdict_counts` come from the capped `ops:mqtt:recent` list the
+    consumer writes on every message (accepted or dropped).
+    """
     try:
         r = get_redis()
-        last = cast("str | None", r.get(MQTT_LAST_MESSAGE_AT_KEY))
-        if last is None:
-            return {"ok": True, "last_message_age_s": None}
         if now_epoch is None:
             now_epoch = time.time()
-        age_s = round(max(now_epoch - float(last), 0.0), 1)
-        return {"ok": True, "last_message_age_s": age_s}
+        last = cast("str | None", r.get(MQTT_LAST_MESSAGE_AT_KEY))
+        age_s = None if last is None else round(max(now_epoch - float(last), 0.0), 1)
+        recent, verdict_counts = _mqtt_recent_entries(r, now_epoch)
+        return {
+            "ok": True,
+            "last_message_age_s": age_s,
+            "recent": recent,
+            "verdict_counts": verdict_counts,
+        }
     except Exception as exc:  # noqa: BLE001
         return _fail(exc, "mqtt")
 

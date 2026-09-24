@@ -8,6 +8,7 @@ class FakeRedis:
         self._strings: dict[str, str] = {}
         self._hashes: dict[str, dict[str, str]] = {}
         self._sets: dict[str, set] = {}
+        self._lists: dict[str, list[str]] = {}
 
     # -- strings ---------------------------------------------------------
     def get(self, key):
@@ -49,6 +50,21 @@ class FakeRedis:
 
     def sadd(self, key, *values):
         self._sets.setdefault(key, set()).update(values)
+
+    # -- lists ---------------------------------------------------------------
+    def lpush(self, key, *values):
+        lst = self._lists.setdefault(key, [])
+        for value in values:
+            lst.insert(0, str(value))
+        return len(lst)
+
+    def ltrim(self, key, start, end):
+        lst = self._lists.get(key, [])
+        self._lists[key] = lst[start:] if end == -1 else lst[start : end + 1]
+
+    def lrange(self, key, start, end):
+        lst = self._lists.get(key, [])
+        return lst[start:] if end == -1 else lst[start : end + 1]
 
     # -- misc ----------------------------------------------------------------
     def ping(self):

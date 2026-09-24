@@ -1,4 +1,4 @@
-import type { OpsSnapshot, RunItem, RunState } from '~/types/ops'
+import type { MqttRecentItem, OpsSnapshot, RunItem, RunState } from '~/types/ops'
 
 /**
  * Realistic mock data for `/api/ops/snapshot`, served when NUXT_OPS_MOCK=true
@@ -78,11 +78,44 @@ function buildServices() {
         { name: 'worker-lifecycle@databus', active: Math.round(oscillate(4, 2)), queues: ['run_lifecycle.events'] }
       ]
     },
-    mqtt: {
-      ok: true,
-      last_message_age_s: Math.round(oscillate(6, 3))
-    }
+    mqtt: buildMqtt()
   }
+}
+
+function buildMqtt() {
+  const recent = buildMqttRecent()
+  return {
+    ok: true,
+    last_message_age_s: Math.round(oscillate(6, 3)),
+    recent,
+    verdict_counts: mqttVerdictCounts(recent)
+  }
+}
+
+// A rotating window of realistic recent MQTT events — mostly accepted, with
+// an occasional drop, to exercise the "Recent MQTT" table without ever
+// triggering MQTT_ALL_DROPPED (which needs 10 consecutive non-accepted).
+const MQTT_RECENT_TEMPLATE: Array<Pick<MqttRecentItem, 'topic' | 'vehicle_id' | 'kind' | 'verdict' | 'reason' | 'run_id' | 'payload_summary'>> = [
+  { topic: 'transit/vehicle/V-12/position', vehicle_id: 'V-12', kind: 'position', verdict: 'accepted', reason: null, run_id: 1001, payload_summary: { latitude: 9.9333, longitude: -84.0833, speed: 8.2 } },
+  { topic: 'transit/vehicle/V-12/occupancy', vehicle_id: 'V-12', kind: 'occupancy', verdict: 'accepted', reason: null, run_id: 1001, payload_summary: { occupancy_status: 'FEW_SEATS_AVAILABLE' } },
+  { topic: 'transit/vehicle/V-07/position', vehicle_id: 'V-07', kind: 'position', verdict: 'dropped_no_current_run', reason: 'no active run for vehicle', run_id: null, payload_summary: null },
+  { topic: 'transit/vehicle/V-03/position', vehicle_id: 'V-03', kind: 'position', verdict: 'accepted', reason: null, run_id: 1002, payload_summary: { latitude: 9.935, longitude: -84.09, speed: 0 } },
+  { topic: 'transit/vehicle/V-03/position', vehicle_id: 'V-03', kind: 'position', verdict: 'dropped_invalid_payload', reason: 'invalid position payload', run_id: 1002, payload_summary: null }
+]
+
+function buildMqttRecent(): MqttRecentItem[] {
+  const cycle = Math.floor(elapsedS() / 3) % MQTT_RECENT_TEMPLATE.length
+  return MQTT_RECENT_TEMPLATE.map((entry, i) => ({
+    ...entry,
+    age_s: Math.round(((i + MQTT_RECENT_TEMPLATE.length - cycle) % MQTT_RECENT_TEMPLATE.length) * 3 + oscillate(3, 1))
+  })).sort((a, b) => a.age_s - b.age_s)
+}
+
+function mqttVerdictCounts(recent: MqttRecentItem[]): Record<string, number> {
+  return recent.reduce<Record<string, number>>((counts, item) => {
+    counts[item.verdict] = (counts[item.verdict] ?? 0) + 1
+    return counts
+  }, {})
 }
 
 function buildFeeds() {
