@@ -14,6 +14,7 @@ FEED_STALE_MULTIPLIER = 3
 
 
 def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
+    """Derive the top-level `warnings` list from an assembled ops snapshot."""
     warnings: list[dict[str, str]] = []
 
     for section_name in (
@@ -59,6 +60,18 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                     "msg": "No Celery workers are currently active.",
                 }
             )
+        broker = services.get("broker") or {}
+        if broker.get("ok"):
+            for queue in broker.get("queues") or []:
+                if queue.get("consumers") == 0:
+                    warnings.append(
+                        {
+                            "level": "error",
+                            "code": "QUEUE_NO_CONSUMER",
+                            "ref": "services.broker",
+                            "msg": f"Queue '{queue.get('name')}' has no consumers.",
+                        }
+                    )
         mqtt = services.get("mqtt") or {}
         if mqtt.get("ok") and mqtt.get("last_message_age_s") is None:
             warnings.append(

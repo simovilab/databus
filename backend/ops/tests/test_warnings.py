@@ -58,6 +58,41 @@ class TestMqttSilentWarning:
         assert any(w["code"] == "MQTT_SILENT" for w in warnings)
 
 
+class TestQueueNoConsumerWarning:
+    def test_queue_with_no_consumers_triggers_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["broker"] = {
+            "ok": True,
+            "queues": [
+                {"name": "realtime_engine", "depth": 3, "consumers": 0},
+                {"name": "schedule_engine", "depth": 0, "consumers": 1},
+            ],
+        }
+        warnings = build_warnings(snapshot)
+        queue_warnings = [w for w in warnings if w["code"] == "QUEUE_NO_CONSUMER"]
+        assert len(queue_warnings) == 1
+        assert queue_warnings[0]["ref"] == "services.broker"
+        assert queue_warnings[0]["level"] == "error"
+        assert "realtime_engine" in queue_warnings[0]["msg"]
+
+    def test_all_queues_have_consumers_no_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["services"]["broker"] = {
+            "ok": True,
+            "queues": [
+                {"name": "realtime_engine", "depth": 0, "consumers": 1},
+                {"name": "schedule_engine", "depth": 0, "consumers": 2},
+            ],
+        }
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "QUEUE_NO_CONSUMER" for w in warnings)
+
+    def test_no_broker_section_no_crash(self):
+        snapshot = _base_snapshot()
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "QUEUE_NO_CONSUMER" for w in warnings)
+
+
 class TestFeedStaleWarning:
     def test_stale_feed_triggers_warning(self):
         snapshot = _base_snapshot()
