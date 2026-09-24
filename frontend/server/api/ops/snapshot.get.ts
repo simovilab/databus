@@ -58,6 +58,21 @@ export default defineEventHandler(async (event): Promise<OpsSnapshotResponse> =>
     }
   }
 
+  // A non-2xx status here means auth (401/403) and server errors (5xx) are
+  // already handled above — this is something like a 400. Combined with a
+  // non-JSON body (ofetch leaves it as a raw string when the response
+  // content-type isn't JSON), that's almost always a misconfiguration
+  // (e.g. Django's DisallowedHost) rather than a malformed snapshot. Report
+  // the status code, never the body or the internal upstream URL.
+  if (response.status < 200 || response.status >= 300) {
+    console.error(`[ops/snapshot] Orchestrator returned HTTP ${response.status} for ${upstreamUrl}.`)
+    const bodyNote = typeof response._data === 'string' ? ' with a non-JSON body' : ''
+    return {
+      status: 'invalid',
+      message: `Orchestrator returned HTTP ${response.status}${bodyNote} (check ALLOWED_HOSTS / orchestrator logs).`
+    }
+  }
+
   const parsed = opsSnapshotSchema.safeParse(response._data)
   if (!parsed.success) {
     return {
