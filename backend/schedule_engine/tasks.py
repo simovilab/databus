@@ -24,6 +24,7 @@ from .builders import (
     build_trip_updates_feed,
     get_current_timestamp,
 )
+from .validation import validate_trip_updates_feed, validate_vehicle_positions_feed
 
 if TYPE_CHECKING:
     from .builders import RedisLike
@@ -84,6 +85,57 @@ def _record_ops_feed_build(
         )
 
 
+def _record_ops_feed_validation(
+    r: redis.Redis, key: str, summary: dict[str, dict[str, object]]
+) -> None:
+    """Write GTFS-RT validation results for a just-built feed onto its `ops:feed:*` hash.
+
+    Read by ops.collectors.feeds as the `validation` field. Never allowed to
+    break the feed build: any Redis error here is swallowed and logged.
+    Also clears any `validation_error` left behind by a previous failed
+    validation run, since this run just succeeded.
+    """
+    try:
+        r.hset(
+            key,
+            mapping={
+                "validation_at": get_current_timestamp(),
+                "validation": json.dumps(summary),
+            },
+        )
+        r.hdel(key, "validation_error")
+    except Exception:  # noqa: BLE001 - ops instrumentation must never break the feed
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to record ops feed-validation metadata for %s", key
+        )
+
+
+def _record_ops_feed_validation_error(r: redis.Redis, key: str, exc: Exception) -> None:
+    """Write validation-run failure metadata for a feed build's validation step.
+
+    Read by ops.collectors.feeds (`validation_error`). Validation errors are
+    recorded but never re-raised: a broken validator must not fail the feed
+    build it's checking. Any Redis error here is swallowed and logged too.
+    """
+    try:
+        message = f"{type(exc).__name__}: {exc}"[:200]
+        r.hset(
+            key,
+            mapping={
+                "validation_error": message,
+                "validation_at": get_current_timestamp(),
+            },
+        )
+    except Exception:  # noqa: BLE001 - ops instrumentation must never break the feed
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to record ops feed-validation error metadata for %s", key
+        )
+
+
 def _record_ops_feed_build_error(r: redis.Redis, key: str, exc: Exception) -> None:
     """Write ops-monitoring failure metadata for a feed build that raised.
 
@@ -140,6 +192,19 @@ def build_vehicle_positions() -> str:
             max_age_s=max_age_s,
         )
 
+        try:
+            validation_summary = validate_vehicle_positions_feed(
+                feed_message, max_age_s=max_age_s
+            )
+        except Exception as validation_exc:  # noqa: BLE001 - validation must never break the build
+            _record_ops_feed_validation_error(
+                r, "ops:feed:vehicle_positions", validation_exc
+            )
+        else:
+            _record_ops_feed_validation(
+                r, "ops:feed:vehicle_positions", validation_summary
+            )
+
         return f"VehiclePositions built: {len(feed_message['entity'])} entities"
     except Exception as exc:  # noqa: BLE001 - re-raised below, error just recorded first
         _record_ops_feed_build_error(r, "ops:feed:vehicle_positions", exc)
@@ -174,6 +239,15 @@ def build_trip_updates() -> str:
             header_timestamp=feed_message["header"]["timestamp"],
             entities=len(feed_message["entity"]),
         )
+
+        try:
+            validation_summary = validate_trip_updates_feed(feed_message)
+        except Exception as validation_exc:  # noqa: BLE001 - validation must never break the build
+            _record_ops_feed_validation_error(
+                r, "ops:feed:trip_updates", validation_exc
+            )
+        else:
+            _record_ops_feed_validation(r, "ops:feed:trip_updates", validation_summary)
     except Exception as exc:  # noqa: BLE001 - re-raised below, error just recorded first
         _record_ops_feed_build_error(r, "ops:feed:trip_updates", exc)
         raise

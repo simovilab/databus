@@ -7,10 +7,13 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.conf import settings
 
 from schedule_engine.tasks import (
     _record_ops_feed_build,
     _record_ops_feed_build_error,
+    _record_ops_feed_validation,
+    _record_ops_feed_validation_error,
     build_trip_updates,
     build_vehicle_positions,
 )
@@ -130,3 +133,117 @@ class TestBuildTripUpdatesRecordsFailure:
         args, kwargs = r.hset.call_args
         assert args[0] == "ops:feed:trip_updates"
         assert kwargs["mapping"]["last_error"] == "RuntimeError: boom"
+
+
+class TestRecordOpsFeedValidation:
+    def test_writes_validation_at_and_json_summary(self):
+        r = MagicMock()
+        summary = {"TRIP_ID_UNKNOWN": {"count": 1, "severity": "error", "rule": "E003"}}
+        _record_ops_feed_validation(r, "ops:feed:vehicle_positions", summary)
+        r.hset.assert_called_once()
+        args, kwargs = r.hset.call_args
+        assert args[0] == "ops:feed:vehicle_positions"
+        mapping = kwargs["mapping"]
+        assert "validation_at" in mapping
+        assert (
+            mapping["validation"]
+            == '{"TRIP_ID_UNKNOWN": {"count": 1, "severity": "error", "rule": "E003"}}'
+        )
+
+    def test_success_clears_any_previously_recorded_validation_error(self):
+        r = MagicMock()
+        _record_ops_feed_validation(r, "ops:feed:vehicle_positions", {})
+        r.hdel.assert_called_once_with("ops:feed:vehicle_positions", "validation_error")
+
+    def test_redis_failure_is_swallowed_not_raised(self):
+        r = MagicMock()
+        r.hset.side_effect = ConnectionError("redis down")
+        _record_ops_feed_validation(r, "ops:feed:vehicle_positions", {})
+
+
+class TestRecordOpsFeedValidationError:
+    def test_writes_short_error_and_timestamp(self):
+        r = MagicMock()
+        _record_ops_feed_validation_error(
+            r, "ops:feed:vehicle_positions", ValueError("validator broke")
+        )
+        mapping = r.hset.call_args.kwargs["mapping"]
+        assert mapping["validation_error"] == "ValueError: validator broke"
+        assert "validation_at" in mapping
+
+    def test_redis_failure_is_swallowed_not_raised(self):
+        r = MagicMock()
+        r.hset.side_effect = ConnectionError("redis down")
+        _record_ops_feed_validation_error(
+            r, "ops:feed:vehicle_positions", ValueError("x")
+        )
+
+
+class TestBuildVehiclePositionsValidationNeverBreaksBuild:
+    def test_validation_exception_is_recorded_and_build_still_succeeds(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "BASE_DIR", tmp_path)
+        r = MagicMock()
+        feed_message = {
+            "header": {"gtfs_realtime_version": "2.0", "timestamp": 1700000000},
+            "entity": [],
+        }
+        with (
+            patch("schedule_engine.tasks.get_redis", return_value=r),
+            patch(
+                "schedule_engine.tasks.assemble_vehicle_positions_feed",
+                return_value=(feed_message, 0),
+            ),
+            patch(
+                "schedule_engine.tasks.validate_vehicle_positions_feed",
+                side_effect=RuntimeError("validator broke"),
+            ),
+        ):
+            result = build_vehicle_positions()
+
+        assert "VehiclePositions built" in result
+        validation_error_calls = [
+            call
+            for call in r.hset.call_args_list
+            if "validation_error" in call.kwargs.get("mapping", {})
+        ]
+        assert len(validation_error_calls) == 1
+        assert (
+            validation_error_calls[0].kwargs["mapping"]["validation_error"]
+            == "RuntimeError: validator broke"
+        )
+
+
+class TestBuildTripUpdatesValidationNeverBreaksBuild:
+    def test_validation_exception_is_recorded_and_build_still_succeeds(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "BASE_DIR", tmp_path)
+        r = MagicMock()
+        r.smembers.return_value = set()
+        feed_message = {
+            "header": {"gtfs_realtime_version": "2.0", "timestamp": 1700000000},
+            "entity": [],
+        }
+        with (
+            patch("schedule_engine.tasks.get_redis", return_value=r),
+            patch(
+                "schedule_engine.tasks.build_trip_updates_feed",
+                return_value=feed_message,
+            ),
+            patch(
+                "schedule_engine.tasks.validate_trip_updates_feed",
+                side_effect=RuntimeError("validator broke"),
+            ),
+            patch("schedule_engine.tasks.get_channel_layer", return_value=None),
+        ):
+            result = build_trip_updates()
+
+        assert "TripUpdates built" in result
+        validation_error_calls = [
+            call
+            for call in r.hset.call_args_list
+            if "validation_error" in call.kwargs.get("mapping", {})
+        ]
+        assert len(validation_error_calls) == 1

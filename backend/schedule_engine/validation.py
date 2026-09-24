@@ -65,7 +65,9 @@ def _load_schedule_ids() -> ScheduleIds:
     """Query the current feed's trip/route/stop ids (one query each)."""
     from feed.models import Feed, Route, Stop, Trip
 
-    current_feed = Feed.objects.filter(is_current=True).order_by("-retrieved_at").first()
+    current_feed = (
+        Feed.objects.filter(is_current=True).order_by("-retrieved_at").first()
+    )
     if current_feed is None:
         return ScheduleIds()
 
@@ -284,9 +286,7 @@ def check_trip_update_entity(entity: dict, schedule_ids: ScheduleIds) -> list[Is
         if sequence is not None:
             if prev_sequence is not None and sequence <= prev_sequence:
                 issues.append(
-                    Issue(
-                        "TU_STOP_SEQUENCE_NOT_INCREASING", "error", "E002", entity_id
-                    )
+                    Issue("TU_STOP_SEQUENCE_NOT_INCREASING", "error", "E002", entity_id)
                 )
             prev_sequence = sequence
 
