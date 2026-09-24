@@ -105,6 +105,42 @@ const runTransitions = computed(() => {
           </div>
         </section>
 
+        <section class="flex flex-col gap-2">
+          <details class="group">
+            <summary class="text-xs font-medium text-muted uppercase tracking-wide cursor-pointer select-none">
+              Redis state
+            </summary>
+            <div class="mt-2 flex flex-col gap-3">
+              <div class="flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="(present, name) in run.redis.present_keys"
+                  :key="name"
+                  variant="subtle"
+                  :color="present ? 'success' : 'neutral'"
+                  size="sm"
+                >
+                  {{ name }}: {{ present ? 'present' : 'absent' }}
+                </UBadge>
+              </div>
+              <div v-if="run.redis.hash" class="text-sm">
+                <ul class="flex flex-col gap-1">
+                  <li
+                    v-for="(value, field) in run.redis.hash"
+                    :key="field"
+                    class="flex items-center justify-between border-b border-default pb-1 last:border-0"
+                  >
+                    <span class="text-xs text-muted">{{ field }}</span>
+                    <span class="text-highlighted font-mono text-xs">{{ value }}</span>
+                  </li>
+                </ul>
+              </div>
+              <p v-else class="text-sm text-muted">
+                No `run:{{ run.id }}` hash (ended run, or not yet written).
+              </p>
+            </div>
+          </details>
+        </section>
+
         <section v-if="vehicle" class="flex flex-col gap-2">
           <p class="text-xs font-medium text-muted uppercase tracking-wide">
             Vehicle {{ vehicle.id }}
