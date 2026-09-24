@@ -1,4 +1,4 @@
-import type { MqttVerdict, RunFlag, RunState, WarningLevel } from '~/types/ops'
+import type { MqttVerdict, RunFlag, RunState, RunTripIssueCode, WarningLevel } from '~/types/ops'
 
 /**
  * Single source of truth for semantic colours/labels used across the ops
@@ -120,6 +120,40 @@ export function freshnessColor(ageS: number | null, warnAt: number, staleAt: num
   if (ageS <= warnAt) return 'success'
   if (ageS <= staleAt) return 'warning'
   return 'error'
+}
+
+// ---------------------------------------------------------------------------
+// GTFS schedule expiry / coverage
+// ---------------------------------------------------------------------------
+
+/** Colour for a GTFS feed's days-until-expiry: healthy well before it lapses, warning close, error at/past it. */
+export function gtfsExpiryColor(daysUntilExpiry: number | null): SemanticColor {
+  if (daysUntilExpiry === null) return 'neutral'
+  if (daysUntilExpiry <= 0) return 'error'
+  if (daysUntilExpiry <= 14) return 'warning'
+  return 'success'
+}
+
+/** Colour for "tracked / scheduled" coverage percentage: low coverage is worth noticing, not necessarily broken. */
+export function gtfsCoverageColor(pct: number | null): SemanticColor {
+  if (pct === null) return 'neutral'
+  if (pct >= 90) return 'success'
+  if (pct >= 50) return 'warning'
+  return 'error'
+}
+
+const RUN_TRIP_ISSUE_LABELS: Record<RunTripIssueCode, string> = {
+  trip_not_in_schedule: 'Trip not in schedule',
+  trip_not_scheduled_today: 'Trip not scheduled today'
+}
+
+export function runTripIssueLabel(issue: RunTripIssueCode | string): string {
+  return (RUN_TRIP_ISSUE_LABELS as Record<string, string>)[issue] ?? issue
+}
+
+/** Link to the anchor for a MobilityData gtfs-realtime-validator rule id, e.g. "E003". */
+export function mobilityDataRuleUrl(rule: string): string {
+  return `https://github.com/MobilityData/gtfs-realtime-validator/blob/master/RULES.md#${rule}`
 }
 
 // ---------------------------------------------------------------------------

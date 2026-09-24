@@ -40,6 +40,13 @@ const links = [[{
   onSelect: () => {
     open.value = false
   }
+}, {
+  label: 'GTFS',
+  icon: 'i-lucide-map',
+  to: '/gtfs',
+  onSelect: () => {
+    open.value = false
+  }
 }]] satisfies NavigationMenuItem[][]
 
 const groups = computed(() => [{
