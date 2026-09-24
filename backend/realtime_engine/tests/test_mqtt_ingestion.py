@@ -483,3 +483,61 @@ def test_task_position_detection_receives_speed_from_redis(monkeypatch):
     assert "speed" in received_data
     # Must be coercible to float — RunStartedDetector uses float(data.get("speed", 0) or 0)
     assert float(received_data["speed"]) == pytest.approx(8.5)
+
+
+# ---------------------------------------------------------------------------
+# Test — _on_message records ops MQTT liveness on every received message
+# ---------------------------------------------------------------------------
+
+
+class _FakeMqttMessage:
+    def __init__(self, topic: str, payload: bytes):
+        self.topic = topic
+        self.payload = payload
+
+
+def test_on_message_records_liveness_key(monkeypatch):
+    from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
+
+    fake_r = _fake_redis()
+    monkeypatch.setattr(mqtt_module, "r", fake_r)
+    monkeypatch.setattr(mqtt_module, "now", _fake_now)
+
+    with patch("realtime_engine.tasks.process_position_update") as mock_task:
+        mock_task.delay = MagicMock()
+        msg = _FakeMqttMessage(
+            f"transit/vehicle/{VEHICLE_ID}/position", _encode(_VALID_POSITION)
+        )
+        mqtt_module._on_message(None, None, msg)
+
+    assert fake_r.set.call_count >= 1
+    liveness_calls = [
+        c for c in fake_r.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
+    ]
+    assert len(liveness_calls) == 1
+
+
+def test_on_message_records_liveness_even_for_unroutable_message(monkeypatch):
+    """Liveness reflects the broker connection, not whether the payload routed."""
+    from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
+
+    fake_r = _fake_redis()
+    monkeypatch.setattr(mqtt_module, "r", fake_r)
+
+    msg = _FakeMqttMessage("transit/vehicle/unknown-topic", b"{}")
+    mqtt_module._on_message(None, None, msg)
+
+    liveness_calls = [
+        c for c in fake_r.set.call_args_list if c.args[0] == MQTT_LAST_MESSAGE_AT_KEY
+    ]
+    assert len(liveness_calls) == 1
+
+
+def test_on_message_liveness_redis_failure_does_not_propagate(monkeypatch):
+    fake_r = _fake_redis()
+    fake_r.set.side_effect = ConnectionError("redis down")
+    monkeypatch.setattr(mqtt_module, "r", fake_r)
+
+    msg = _FakeMqttMessage("transit/vehicle/unknown-topic", b"{}")
+    # Must not raise.
+    mqtt_module._on_message(None, None, msg)

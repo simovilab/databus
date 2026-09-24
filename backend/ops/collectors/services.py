@@ -13,7 +13,7 @@ from django.conf import settings
 from django.db import connection
 
 from databus.celery import app as celery_app
-from ops.redis_client import get_redis
+from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY, get_redis
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ def _fail(exc: Exception, label: str) -> dict[str, Any]:
 
 
 def collect_database() -> dict[str, Any]:
+    """Check Postgres liveness with a trivial `SELECT 1` and report latency."""
     try:
         start = time.monotonic()
         with connection.cursor() as cursor:
@@ -42,6 +43,7 @@ def collect_database() -> dict[str, Any]:
 
 
 def collect_redis() -> dict[str, Any]:
+    """Check Redis liveness and report latency, memory usage, and key count."""
     try:
         r = get_redis()
         start = time.monotonic()
@@ -61,6 +63,7 @@ def collect_redis() -> dict[str, Any]:
 
 
 def collect_broker() -> dict[str, Any]:
+    """Report depth/consumer counts for each known RabbitMQ queue."""
     try:
         from kombu import Connection
 
@@ -87,6 +90,7 @@ def collect_broker() -> dict[str, Any]:
 
 
 def collect_celery() -> dict[str, Any]:
+    """Report active Celery workers and their queues via `control.inspect`."""
     try:
         inspector = celery_app.control.inspect(timeout=1.0)
         active_queues = inspector.active_queues() or {}
@@ -106,9 +110,10 @@ def collect_celery() -> dict[str, Any]:
 
 
 def collect_mqtt(now_epoch: float | None = None) -> dict[str, Any]:
+    """Report the age of the last MQTT message seen, per `MQTT_LAST_MESSAGE_AT_KEY`."""
     try:
         r = get_redis()
-        last = r.get("ops:mqtt:last_message_at")
+        last = r.get(MQTT_LAST_MESSAGE_AT_KEY)
         if last is None:
             return {"ok": True, "last_message_age_s": None}
         if now_epoch is None:

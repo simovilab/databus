@@ -8,4 +8,9 @@ reads, so they must use the exact same client construction.
 
 from schedule_engine.tasks import get_redis
 
-__all__ = ["get_redis"]
+# Written by realtime_engine.mqtt on every received message, read by
+# ops.collectors.services.collect_mqtt. Shared here so the two apps never
+# drift on the key string.
+MQTT_LAST_MESSAGE_AT_KEY = "ops:mqtt:last_message_at"
+
+__all__ = ["get_redis", "MQTT_LAST_MESSAGE_AT_KEY"]

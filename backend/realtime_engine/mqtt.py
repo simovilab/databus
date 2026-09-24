@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import socket
+import time
 from typing import Any, cast
 
 import paho.mqtt.client as mqtt
@@ -30,6 +31,7 @@ from celery import bootsteps
 from django.utils.timezone import now
 
 from databus.redis_client import create_redis_client
+from ops.redis_client import MQTT_LAST_MESSAGE_AT_KEY
 from runs.domain.telemetry import keys, occupancy, position
 
 logger = logging.getLogger(__name__)
@@ -163,8 +165,21 @@ def _on_connect(
         logger.error("MQTT connection refused: rc=%d", rc)
 
 
+def _record_mqtt_liveness() -> None:
+    """Record that a message was just received, for the ops MQTT_SILENT check.
+
+    Hot-path: a single cheap SET. Never let a Redis failure break message
+    handling — catch, log at warning, and move on.
+    """
+    try:
+        r.set(MQTT_LAST_MESSAGE_AT_KEY, time.time())
+    except Exception:  # noqa: BLE001 - liveness recording must never break ingestion
+        logger.warning("Failed to record MQTT liveness key", exc_info=True)
+
+
 def _on_message(client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
     """Route an incoming MQTT message to `_handle_telemetry`, logging any failure."""
+    _record_mqtt_liveness()
     vehicle_id = _vehicle_id_from_topic(msg.topic)
     leaf = _leaf_from_topic(msg.topic)
     if not vehicle_id or not leaf:
