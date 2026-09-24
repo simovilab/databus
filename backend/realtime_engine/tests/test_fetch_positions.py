@@ -395,3 +395,128 @@ def test_fetch_positions_ops_poll_summary_never_breaks_the_task(monkeypatch):
     # Must not raise despite the Redis hset failure.
     result = fetch_positions()
     assert "published 1" in result
+
+
+# ---------------------------------------------------------------------------
+# Fleet endpoints (e.g. NavSat ".../todos") return every vehicle from one URL:
+# sensors sharing that source are fetched once per poll, not once per sensor.
+# ---------------------------------------------------------------------------
+
+FLEET_URL = "http://example.test/fleet/todos"
+FLEET_MAPPING = {"type": "array", "paths": {"vehicle_id": "plateNumber"}}
+
+
+def _fleet_sensor(sensor_id, vehicle_id, url=FLEET_URL, mapping=FLEET_MAPPING):
+    return SimpleNamespace(
+        id=sensor_id,
+        source_http_url=url,
+        source_json_mapping=dict(mapping),
+        equipment=SimpleNamespace(vehicle_id=vehicle_id),
+    )
+
+
+def _patch_publisher(monkeypatch) -> MagicMock:
+    fake_publisher = MagicMock()
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: fake_publisher)
+    return fake_publisher
+
+
+def test_fetch_positions_fetches_shared_fleet_url_once(monkeypatch):
+    vehicles = ("veh-a", "veh-b", "veh-c")
+    monkeypatch.setattr(tasks_module, "redis_client", _fake_redis(vehicles))
+    sensors = [_fleet_sensor(f"sensor-{v}", v) for v in vehicles]
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager(sensors))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.return_value = [
+        (v, {"latitude": 1.0, "longitude": 2.0}) for v in (*vehicles, "veh-idle")
+    ]
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    fake_publisher = _patch_publisher(monkeypatch)
+
+    result = fetch_positions()
+
+    assert fake_adapter.fetch.call_count == 1
+    (published_records,), _ = fake_publisher.publish_batch.call_args
+    assert sorted(vid for vid, _ in published_records) == list(vehicles)
+    assert "published 3" in result
+
+
+def test_fetch_positions_fetches_each_distinct_url(monkeypatch):
+    monkeypatch.setattr(tasks_module, "redis_client", _fake_redis(("veh-a", "veh-b")))
+    sensor_a = _fleet_sensor("sensor-a", "veh-a", url="http://example.test/veh-a")
+    sensor_b = _fleet_sensor("sensor-b", "veh-b", url="http://example.test/veh-b")
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([sensor_a, sensor_b]))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.side_effect = lambda s: [
+        (s.equipment.vehicle_id, {"latitude": 1.0, "longitude": 2.0})
+    ]
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    _patch_publisher(monkeypatch)
+
+    fetch_positions()
+
+    assert [c.args[0].id for c in fake_adapter.fetch.call_args_list] == [
+        "sensor-a",
+        "sensor-b",
+    ]
+
+
+def test_fetch_positions_same_url_different_mapping_fetched_separately(monkeypatch):
+    monkeypatch.setattr(tasks_module, "redis_client", _fake_redis(("veh-a", "veh-b")))
+    sensor_a = _fleet_sensor("sensor-a", "veh-a")
+    sensor_b = _fleet_sensor(
+        "sensor-b", "veh-b", mapping={"paths": {"vehicle_id": "unitId"}}
+    )
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([sensor_a, sensor_b]))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.return_value = []
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    _patch_publisher(monkeypatch)
+
+    fetch_positions()
+
+    assert fake_adapter.fetch.call_count == 2
+
+
+def test_fetch_positions_same_url_without_vehicle_id_path_not_shared(monkeypatch):
+    """Without a mapped vehicle_id the adapter attributes readings to the
+    sensor's own vehicle, so one sensor's response can't stand in for another's."""
+    monkeypatch.setattr(tasks_module, "redis_client", _fake_redis(("veh-a", "veh-b")))
+    sensors = [
+        _fleet_sensor(f"sensor-{v}", v, mapping={"paths": {"lat": "y", "lon": "x"}})
+        for v in ("veh-a", "veh-b")
+    ]
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager(sensors))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.side_effect = lambda s: [
+        (s.equipment.vehicle_id, {"latitude": 1.0, "longitude": 2.0})
+    ]
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    fake_publisher = _patch_publisher(monkeypatch)
+
+    fetch_positions()
+
+    assert fake_adapter.fetch.call_count == 2
+    (published_records,), _ = fake_publisher.publish_batch.call_args
+    assert sorted(vid for vid, _ in published_records) == ["veh-a", "veh-b"]
+
+
+def test_fetch_positions_failed_shared_fetch_counts_once(monkeypatch):
+    vehicles = ("veh-a", "veh-b")
+    monkeypatch.setattr(tasks_module, "redis_client", _fake_redis(vehicles))
+    sensors = [_fleet_sensor(f"sensor-{v}", v) for v in vehicles]
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager(sensors))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.side_effect = ConnectionError("upstream is down")
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    _patch_publisher(monkeypatch)
+
+    result = fetch_positions()
+
+    assert fake_adapter.fetch.call_count == 1
+    assert "1 failures" in result

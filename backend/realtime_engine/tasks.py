@@ -152,6 +152,22 @@ def scan_stale_runs() -> str:
     return f"scan_stale_runs: checked {len(run_ids)} runs, fired {fired} events"
 
 
+def _source_key(sensor: "Sensor") -> tuple[str, ...]:
+    """Identify the HTTP response a sensor's fetch would produce.
+
+    Sensors pointed at the same fleet endpoint (e.g. NavSat's ``.../todos``)
+    with the same mapping get identical readings, so ``fetch_positions``
+    requests each key once per poll. Sharing is only safe when the mapping
+    names a ``vehicle_id`` path: without one, the adapter attributes every
+    record to the sensor's own vehicle, so the key includes the sensor id.
+    """
+    mapping = sensor.source_json_mapping or {}
+    key = (sensor.source_http_url or "", json.dumps(mapping, sort_keys=True))
+    if (mapping.get("paths") or {}).get("vehicle_id"):
+        return key
+    return (*key, str(getattr(sensor, "id", "")))
+
+
 @shared_task(queue="realtime_engine", soft_time_limit=25)
 def fetch_positions() -> str:
     """Poll active HTTP telemetry sources and publish in-service vehicle positions.
@@ -185,7 +201,9 @@ def fetch_positions() -> str:
        this sensor until it (or some other covering sensor) is in service
        again. Accepted trade-off -- see the commit message / task report for
        the reasoning.
-    4. Fetch each remaining sensor's readings, keep only the ones for
+    4. Fetch each remaining sensor's readings -- once per distinct source
+       (see ``_source_key``), so N in-service sensors sharing one fleet URL
+       cost one HTTP request, not N, and each vehicle is published once -- keep only the ones for
        in-service vehicles (the *post*-fetch filter -- unaffected by the
        above; still required to handle the fleet-endpoint case), and publish
        the survivors on ``transit/vehicle/<id>/position``.
@@ -245,9 +263,14 @@ def fetch_positions() -> str:
     failure_count = 0
     readings_received = 0
     failures: list[dict[str, str]] = []
+    fetched_sources: set[tuple[str, ...]] = set()
     in_flight_sensor_id: object = None
     try:
         for sensor in sensors_to_fetch:
+            source_key = _source_key(sensor)
+            if source_key in fetched_sources:
+                continue
+            fetched_sources.add(source_key)
             in_flight_sensor_id = getattr(sensor, "id", "?")
             try:
                 adapter = get_adapter("http")
