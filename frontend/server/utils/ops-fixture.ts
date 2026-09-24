@@ -522,6 +522,37 @@ function buildTasks() {
   }
 }
 
+function buildRedisInventory() {
+  const families = [
+    { name: 'ops', count: 9, orphan_count: 0, samples: ['ops:mqtt:recent', 'ops:task:build_schedule', 'ops:poll:positions'] },
+    { name: 'run_hash', count: 6, orphan_count: 1, samples: ['run:1001', 'run:1002', 'run:1003'] },
+    { name: 'run_trip', count: 6, orphan_count: 0, samples: ['run:1001:trip', 'run:1002:trip', 'run:1003:trip'] },
+    { name: 'run_vehicle_stop_status', count: 4, orphan_count: 0, samples: ['run:1001:vehicle_stop_status', 'run:1003:vehicle_stop_status'] },
+    { name: 'run_congestion_level', count: 0, orphan_count: 0, samples: [] },
+    { name: 'run_stop_time_updates', count: 3, orphan_count: 0, samples: ['run:1001:stop_time_updates'] },
+    { name: 'runs_last_seen', count: 5, orphan_count: 1, samples: ['runs:last_seen:1001', 'runs:last_seen:1003'] },
+    { name: 'runs:tracking', count: 1, orphan_count: 0, samples: ['runs:tracking'] },
+    { name: 'runs:in_progress', count: 1, orphan_count: 0, samples: ['runs:in_progress'] },
+    { name: 'vehicle_position', count: 6, orphan_count: 0, samples: ['vehicle:V-12:position', 'vehicle:V-27:position'] },
+    { name: 'vehicle_occupancy', count: 3, orphan_count: 0, samples: ['vehicle:V-12:occupancy'] },
+    { name: 'vehicle_metadata', count: 6, orphan_count: 0, samples: ['vehicle:V-12:metadata'] },
+    { name: 'vehicle_current_run', count: 4, orphan_count: 0, samples: ['vehicle:V-12:current_run'] },
+    { name: 'operator_current_run', count: 4, orphan_count: 0, samples: ['operator:OP-4:current_run'] },
+    { name: 'trip_current_run', count: 4, orphan_count: 0, samples: ['trip:T-101-AM-1:current_run'] },
+    { name: 'unknown', count: 0, orphan_count: 0, samples: [] }
+  ]
+
+  return {
+    ok: true as const,
+    computed_age_s: Math.round(oscillate(15, 12)),
+    truncated: false,
+    total_keys: families.reduce((sum, f) => sum + f.count, 0),
+    orphan_total: 2,
+    orphan_examples: ['run:996', 'runs:last_seen:996'],
+    families
+  }
+}
+
 function currentStartDate(): string {
   const now = new Date()
   const y = now.getFullYear()
@@ -533,7 +564,8 @@ function currentStartDate(): string {
 export function buildOpsFixtureSnapshot(): OpsSnapshot {
   const warnings: OpsSnapshot['warnings'] = [
     { level: 'warn', code: 'RUN_STUCK', ref: '1002', msg: 'Run 1002 has been stuck in Confirmed for over 10 minutes.' },
-    { level: 'warn', code: 'SILENT_VEHICLE', ref: 'V-27', msg: 'Vehicle V-27 has not pinged recently.' }
+    { level: 'warn', code: 'SILENT_VEHICLE', ref: 'V-27', msg: 'Vehicle V-27 has not pinged recently.' },
+    { level: 'warn', code: 'REDIS_ORPHANS', ref: 'redis_inventory', msg: '2 orphaned Redis key(s) found (top family: run_hash).' }
   ]
 
   return {
@@ -545,6 +577,7 @@ export function buildOpsFixtureSnapshot(): OpsSnapshot {
     runs: buildRuns(),
     vehicles: buildVehicles(),
     recent_transitions: buildRecentTransitions(),
-    tasks: buildTasks()
+    tasks: buildTasks(),
+    redis_inventory: buildRedisInventory()
   }
 }

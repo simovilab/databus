@@ -52,6 +52,7 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
         "vehicles",
         "recent_transitions",
         "tasks",
+        "redis_inventory",
     ):
         section = snapshot.get(section_name) or {}
         if not section.get("ok", True):
@@ -264,6 +265,31 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                 }
             )
 
+    redis_inventory = snapshot.get("redis_inventory") or {}
+    if redis_inventory.get("ok") and redis_inventory.get("orphan_total", 0) > 0:
+        families_with_orphans = sorted(
+            (
+                f
+                for f in redis_inventory.get("families", [])
+                if f.get("orphan_count", 0) > 0
+            ),
+            key=lambda f: f["orphan_count"],
+            reverse=True,
+        )
+        top_family = (
+            families_with_orphans[0]["name"] if families_with_orphans else "unknown"
+        )
+        warnings.append(
+            {
+                "level": "warn",
+                "code": "REDIS_ORPHANS",
+                "ref": "redis_inventory",
+                "msg": f"{redis_inventory.get('orphan_total')} orphaned Redis "
+                f"key(s) found (top family: {top_family}).",
+            }
+        )
+
+    if tasks_section.get("ok"):
         position_poll = tasks_section.get("position_poll")
         if position_poll and position_poll.get("sensors_in_service", 0) > 0:
             if position_poll.get("failure_count", 0) >= position_poll.get(

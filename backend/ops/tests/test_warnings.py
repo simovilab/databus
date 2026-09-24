@@ -426,3 +426,37 @@ class TestPollAllFailedWarning:
             },
         }
         return snapshot
+
+
+class TestRedisOrphansWarning:
+    def test_orphans_present_produces_warning_naming_top_family(self):
+        snapshot = _base_snapshot(
+            redis_inventory={
+                "ok": True,
+                "orphan_total": 3,
+                "families": [
+                    {"name": "run_hash", "count": 5, "orphan_count": 1},
+                    {"name": "runs_last_seen", "count": 5, "orphan_count": 2},
+                ],
+            }
+        )
+        warnings = build_warnings(snapshot)
+        warning = next(w for w in warnings if w["code"] == "REDIS_ORPHANS")
+        assert "3" in warning["msg"]
+        assert "runs_last_seen" in warning["msg"]
+
+    def test_no_orphans_produces_no_warning(self):
+        snapshot = _base_snapshot(
+            redis_inventory={"ok": True, "orphan_total": 0, "families": []}
+        )
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "REDIS_ORPHANS" for w in warnings)
+
+    def test_failing_section_is_not_double_counted_as_no_orphans(self):
+        snapshot = _base_snapshot(redis_inventory={"ok": False, "error": "redis down"})
+        warnings = build_warnings(snapshot)
+        assert any(
+            w["code"] == "SECTION_DOWN" and w["ref"] == "redis_inventory"
+            for w in warnings
+        )
+        assert all(w["code"] != "REDIS_ORPHANS" for w in warnings)

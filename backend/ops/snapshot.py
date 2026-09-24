@@ -10,6 +10,7 @@ from typing import Any
 from django.core.cache import cache
 
 from ops.collectors.feeds import collect_feeds
+from ops.collectors.redis_inventory import collect_redis_inventory
 from ops.collectors.runs import collect_runs
 from ops.collectors.services import collect_services
 from ops.collectors.tasks import collect_tasks
@@ -34,6 +35,7 @@ def build_snapshot() -> dict[str, Any]:
     vehicles = collect_vehicles(redis_client, run_items)
     recent_transitions = collect_transitions(redis_client)
     tasks = collect_tasks()
+    redis_inventory = collect_redis_inventory(redis_client)
 
     snapshot = {
         "generated_at": datetime.now(dt_timezone.utc)
@@ -46,6 +48,7 @@ def build_snapshot() -> dict[str, Any]:
         "vehicles": vehicles,
         "recent_transitions": recent_transitions,
         "tasks": tasks,
+        "redis_inventory": redis_inventory,
     }
     snapshot["warnings"] = build_warnings(snapshot)
     return snapshot

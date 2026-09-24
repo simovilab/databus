@@ -313,6 +313,28 @@ export const tasksSectionSchema = okOrError({
 export type TasksSection = z.infer<typeof tasksSectionSchema>
 
 // ---------------------------------------------------------------------------
+// redis_inventory
+// ---------------------------------------------------------------------------
+
+const redisKeyFamilySchema = z.object({
+  name: z.string(),
+  count: z.number(),
+  orphan_count: z.number(),
+  samples: z.array(z.string())
+})
+export type RedisKeyFamily = z.infer<typeof redisKeyFamilySchema>
+
+export const redisInventorySectionSchema = okOrError({
+  computed_age_s: z.number(),
+  truncated: z.boolean(),
+  total_keys: z.number(),
+  orphan_total: z.number(),
+  orphan_examples: z.array(z.string()),
+  families: z.array(redisKeyFamilySchema)
+})
+export type RedisInventorySection = z.infer<typeof redisInventorySectionSchema>
+
+// ---------------------------------------------------------------------------
 // top level
 // ---------------------------------------------------------------------------
 
@@ -325,7 +347,8 @@ export const opsSnapshotSchema = z.object({
   runs: runsSectionSchema,
   vehicles: vehiclesSectionSchema,
   recent_transitions: recentTransitionsSectionSchema,
-  tasks: tasksSectionSchema
+  tasks: tasksSectionSchema,
+  redis_inventory: redisInventorySectionSchema
 })
 export type OpsSnapshot = z.infer<typeof opsSnapshotSchema>
 

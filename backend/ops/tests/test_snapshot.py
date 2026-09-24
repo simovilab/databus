@@ -22,6 +22,7 @@ CONTRACT_TOP_LEVEL_KEYS = {
     "vehicles",
     "recent_transitions",
     "tasks",
+    "redis_inventory",
 }
 
 
@@ -50,6 +51,15 @@ def _patched_collectors(**overrides):
             "rejected_by_guard": {},
         },
         collect_tasks=lambda **kw: {"ok": True, "items": [], "position_poll": None},
+        collect_redis_inventory=lambda redis_client: {
+            "ok": True,
+            "computed_age_s": 0.0,
+            "truncated": False,
+            "total_keys": 0,
+            "orphan_total": 0,
+            "orphan_examples": [],
+            "families": [],
+        },
     )
     defaults.update(overrides)
     return defaults
@@ -66,6 +76,10 @@ class TestBuildSnapshotShape:
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
             patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
+            patch(
+                "ops.snapshot.collect_redis_inventory",
+                patches["collect_redis_inventory"],
+            ),
         ):
             result = snapshot_module.build_snapshot()
 
@@ -85,6 +99,10 @@ class TestBuildSnapshotShape:
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
             patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
+            patch(
+                "ops.snapshot.collect_redis_inventory",
+                patches["collect_redis_inventory"],
+            ),
         ):
             result = snapshot_module.build_snapshot()
 
@@ -95,6 +113,7 @@ class TestBuildSnapshotShape:
         assert result["feeds"]["ok"] is True
         assert result["vehicles"]["ok"] is True
         assert result["recent_transitions"]["ok"] is True
+        assert result["redis_inventory"]["ok"] is True
         # A SECTION_DOWN warning was derived for the failing section.
         assert any(
             w["code"] == "SECTION_DOWN" and w["ref"] == "runs"
@@ -125,6 +144,10 @@ class TestGetCachedSnapshot:
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
             patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
+            patch(
+                "ops.snapshot.collect_redis_inventory",
+                patches["collect_redis_inventory"],
+            ),
         ):
             first = snapshot_module.get_cached_snapshot()
             second = snapshot_module.get_cached_snapshot()

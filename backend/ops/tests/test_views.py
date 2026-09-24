@@ -22,6 +22,7 @@ CONTRACT_TOP_LEVEL_KEYS = {
     "vehicles",
     "recent_transitions",
     "tasks",
+    "redis_inventory",
 }
 
 
@@ -64,5 +65,6 @@ class TestSnapshotShape:
             "vehicles",
             "recent_transitions",
             "tasks",
+            "redis_inventory",
         ):
             assert "ok" in body[section_name]
