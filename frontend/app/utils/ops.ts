@@ -72,7 +72,8 @@ export function warningColor(level: WarningLevel): SemanticColor {
 // Service / section health
 // ---------------------------------------------------------------------------
 
-export function healthColor(ok: boolean): SemanticColor {
+export function healthColor(ok: boolean | null): SemanticColor {
+  if (ok === null) return 'neutral'
   return ok ? 'success' : 'error'
 }
 
