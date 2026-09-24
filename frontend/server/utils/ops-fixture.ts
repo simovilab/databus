@@ -168,7 +168,26 @@ function buildRuns() {
       vehicle_ids: ['V-12'],
       operator_ids: ['OP-4'],
       // In Progress is a claim-holding state.
-      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      redis: {
+        in_set: 'active_runs',
+        vehicle_claim_ok: true,
+        operator_claim_ok: true,
+        present_keys: {
+          hash: true,
+          trip: true,
+          vehicle_stop_status: true,
+          congestion_level: false,
+          stop_time_updates: true,
+          last_seen: true
+        },
+        hash: {
+          run_lifecycle_state: 'In Progress',
+          trip_id: 'T-101-AM-1',
+          route_id: 'R-101',
+          vehicle: 'V-12',
+          operator: 'OP-4'
+        }
+      },
       flags: []
     },
     {
@@ -184,7 +203,26 @@ function buildRuns() {
       start_time: '08:30:00',
       vehicle_ids: ['V-27'],
       operator_ids: ['OP-9'],
-      redis: { in_set: 'pending_confirmation', vehicle_claim_ok: true, operator_claim_ok: false },
+      redis: {
+        in_set: 'pending_confirmation',
+        vehicle_claim_ok: true,
+        operator_claim_ok: false,
+        present_keys: {
+          hash: true,
+          trip: true,
+          vehicle_stop_status: false,
+          congestion_level: false,
+          stop_time_updates: false,
+          last_seen: false
+        },
+        hash: {
+          run_lifecycle_state: 'Confirmed',
+          trip_id: 'T-205-AM-3',
+          route_id: 'R-205',
+          vehicle: 'V-27',
+          operator: 'OP-9'
+        }
+      },
       flags: ['STUCK', 'CLAIM_MISMATCH']
     },
     {
@@ -201,7 +239,26 @@ function buildRuns() {
       vehicle_ids: ['V-41'],
       operator_ids: ['OP-15'],
       // Tracking is a claim-holding state.
-      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      redis: {
+        in_set: 'active_runs',
+        vehicle_claim_ok: true,
+        operator_claim_ok: true,
+        present_keys: {
+          hash: true,
+          trip: true,
+          vehicle_stop_status: true,
+          congestion_level: false,
+          stop_time_updates: true,
+          last_seen: false
+        },
+        hash: {
+          run_lifecycle_state: 'Tracking',
+          trip_id: 'T-310-PM-1',
+          route_id: 'R-310',
+          vehicle: 'V-41',
+          operator: 'OP-15'
+        }
+      },
       flags: ['SILENT_VEHICLE']
     },
     {
@@ -217,7 +274,26 @@ function buildRuns() {
       vehicle_ids: ['V-19'],
       operator_ids: ['OP-2'],
       // No Signal is a claim-holding state.
-      redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
+      redis: {
+        in_set: 'active_runs',
+        vehicle_claim_ok: true,
+        operator_claim_ok: true,
+        present_keys: {
+          hash: true,
+          trip: true,
+          vehicle_stop_status: true,
+          congestion_level: false,
+          stop_time_updates: false,
+          last_seen: true
+        },
+        hash: {
+          run_lifecycle_state: 'No Signal',
+          trip_id: 'T-118-AM-2',
+          route_id: 'R-118',
+          vehicle: 'V-19',
+          operator: 'OP-2'
+        }
+      },
       flags: []
     },
     {
@@ -233,7 +309,20 @@ function buildRuns() {
       vehicle_ids: ['V-12'],
       operator_ids: ['OP-4'],
       // Completed: claims released, not a claim-holding state.
-      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
+      redis: {
+        in_set: null,
+        vehicle_claim_ok: null,
+        operator_claim_ok: null,
+        present_keys: {
+          hash: false,
+          trip: false,
+          vehicle_stop_status: false,
+          congestion_level: false,
+          stop_time_updates: false,
+          last_seen: false
+        },
+        hash: null
+      },
       flags: []
     },
     {
@@ -249,7 +338,20 @@ function buildRuns() {
       vehicle_ids: [],
       operator_ids: [],
       // Cancelled: claims released, not a claim-holding state.
-      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
+      redis: {
+        in_set: null,
+        vehicle_claim_ok: null,
+        operator_claim_ok: null,
+        present_keys: {
+          hash: false,
+          trip: false,
+          vehicle_stop_status: false,
+          congestion_level: false,
+          stop_time_updates: false,
+          last_seen: false
+        },
+        hash: null
+      },
       flags: []
     },
     {
@@ -267,7 +369,20 @@ function buildRuns() {
       vehicle_ids: [],
       operator_ids: [],
       // Requested: claim not written until Validated -> Initialized.
-      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
+      redis: {
+        in_set: null,
+        vehicle_claim_ok: null,
+        operator_claim_ok: null,
+        present_keys: {
+          hash: false,
+          trip: false,
+          vehicle_stop_status: false,
+          congestion_level: false,
+          stop_time_updates: false,
+          last_seen: false
+        },
+        hash: null
+      },
       flags: []
     }
   ]

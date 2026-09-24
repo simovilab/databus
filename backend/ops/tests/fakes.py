@@ -76,6 +76,21 @@ class FakeRedis:
     def dbsize(self):
         return len(self._strings) + len(self._hashes) + len(self._sets)
 
+    def exists(self, key):
+        return int(key in self._strings or key in self._hashes or key in self._sets)
+
+    def all_keys(self):
+        """Test helper: every key across all fake data structures (for SCAN)."""
+        return (
+            set(self._strings) | set(self._hashes) | set(self._sets) | set(self._lists)
+        )
+
+    def scan(self, cursor=0, match=None, count=None):
+        """Single-batch fake SCAN: returns cursor 0 (done) and every matching key."""
+        prefix = (match or "").split("*")[0]
+        keys = [k for k in self.all_keys() if k.startswith(prefix)]
+        return 0, keys
+
     def scan_iter(self, match=None):
         prefix = (match or "").split("*")[0]
         for key in list(self._hashes.keys()):
@@ -89,7 +104,7 @@ class FakeRedis:
 class FakePipeline:
     def __init__(self, client: FakeRedis):
         self._client = client
-        self._ops = []
+        self._ops: list[tuple] = []
 
     def hincrby(self, key, field, amount=1):
         self._ops.append(("hincrby", key, field, amount))
@@ -99,10 +114,26 @@ class FakePipeline:
         self._ops.append(("expire", key, seconds))
         return self
 
+    def exists(self, key):
+        self._ops.append(("exists", key))
+        return self
+
+    def hgetall(self, key):
+        self._ops.append(("hgetall", key))
+        return self
+
     def execute(self):
+        results = []
         for op in self._ops:
             if op[0] == "hincrby":
                 self._client.hincrby(op[1], op[2], op[3])
+                results.append(None)
             elif op[0] == "expire":
                 self._client.expire(op[1], op[2])
+                results.append(None)
+            elif op[0] == "exists":
+                results.append(self._client.exists(op[1]))
+            elif op[0] == "hgetall":
+                results.append(self._client.hgetall(op[1]))
         self._ops = []
+        return results

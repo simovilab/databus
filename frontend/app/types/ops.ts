@@ -167,12 +167,29 @@ export type FeedsSection = z.infer<typeof feedsSectionSchema>
 // runs
 // ---------------------------------------------------------------------------
 
+// Names of the run-scoped Redis keys reported by `redis.present_keys`, one
+// per run (see backend `ops/collectors/runs.py` RUN_KEY_NAMES).
+export const runRedisKeyNameSchema = z.enum([
+  'hash',
+  'trip',
+  'vehicle_stop_status',
+  'congestion_level',
+  'stop_time_updates',
+  'last_seen'
+])
+export type RunRedisKeyName = z.infer<typeof runRedisKeyNameSchema>
+
 const runRedisSchema = z.object({
   in_set: z.string().nullable(),
   // null ("not applicable") when the run isn't in a claim-holding lifecycle
   // state (Initialized/Confirmed/Tracking/In Progress/No Signal).
   vehicle_claim_ok: z.boolean().nullable(),
-  operator_claim_ok: z.boolean().nullable()
+  operator_claim_ok: z.boolean().nullable(),
+  // Which run-scoped keys exist right now, keyed by name.
+  present_keys: z.record(runRedisKeyNameSchema, z.boolean()),
+  // The flattened `run:<id>` hash, non-ended runs only; null for ended runs
+  // (the lifecycle tears the key down) or when it isn't present.
+  hash: z.record(z.string(), z.string()).nullable()
 })
 
 const runItemSchema = z.object({

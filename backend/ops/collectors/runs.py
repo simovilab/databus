@@ -61,6 +61,36 @@ CLAIM_HOLDING_STATES = {
     RunLifecycleStates.NO_SIGNAL.value,
 }
 
+# The run-scoped Redis keys surfaced per run item as `redis.present_keys`
+# (see `_run_redis_key`). Names match `runs/domain/telemetry/keys.py`'s
+# helpers; "hash" is `run_key` (the bare `run:<id>` record) and "last_seen"
+# is `last_seen_key` (`runs:last_seen:<id>`).
+RUN_KEY_NAMES = [
+    "hash",
+    "trip",
+    "vehicle_stop_status",
+    "congestion_level",
+    "stop_time_updates",
+    "last_seen",
+]
+
+
+def _run_redis_key(run_id_str: str, name: str) -> str:
+    """Return the Redis key for one of RUN_KEY_NAMES relative to a run id."""
+    if name == "hash":
+        return keys.run_key(run_id_str)
+    if name == "trip":
+        return keys.trip_key(run_id_str)
+    if name == "vehicle_stop_status":
+        return keys.stop_status_key(run_id_str)
+    if name == "congestion_level":
+        return keys.congestion_key(run_id_str)
+    if name == "stop_time_updates":
+        return keys.stop_time_updates_key(run_id_str)
+    if name == "last_seen":
+        return keys.last_seen_key(run_id_str)
+    raise ValueError(f"unknown run redis key name: {name}")
+
 
 def is_ended(state: str | None) -> bool:
     """Return whether `state` is one of the run lifecycle's terminal states."""
@@ -178,6 +208,8 @@ def _run_to_item(
     redis_in_set: str | None,
     vehicle_claim_ok: bool | None,
     operator_claim_ok: bool | None,
+    redis_present_keys: dict[str, bool],
+    redis_hash: dict[str, str] | None,
 ) -> dict[str, Any]:
     ended = is_ended(run.run_lifecycle_state)
     state_age_s = compute_state_age_s(
@@ -218,6 +250,13 @@ def _run_to_item(
             # `current_run` claim key pointing back at this run.
             "vehicle_claim_ok": vehicle_claim_ok,
             "operator_claim_ok": operator_claim_ok,
+            # Which run-scoped keys exist right now, batched via one EXISTS
+            # pipeline for every included run (see collect_runs).
+            "present_keys": redis_present_keys,
+            # The `run:<id>` hash, flattened, for non-ended runs only —
+            # None for ended runs (lifecycle tears this key down) and never
+            # fetched for them to avoid a wasted HGETALL.
+            "hash": redis_hash,
         },
         "flags": flags,
     }
@@ -299,6 +338,43 @@ def collect_runs(redis_client) -> dict[str, Any]:
                 values = [None] * len(operator_id_list)
             operator_current_run = dict(zip(operator_id_list, values, strict=True))
 
+        # E3.2: batch EXISTS for every run-scoped key of every included run
+        # in one pipeline (not N runs x len(RUN_KEY_NAMES) round trips), and
+        # HGETALL the `run:<id>` hash for non-ended runs only.
+        present_keys_by_run: dict[str, dict[str, bool]] = {}
+        if included_runs:
+            plan: list[tuple[str, str]] = [
+                (str(claim_run.id), name)
+                for claim_run in included_runs
+                for name in RUN_KEY_NAMES
+            ]
+            try:
+                exists_pipe = redis_client.pipeline()
+                for run_id_str, name in plan:
+                    exists_pipe.exists(_run_redis_key(run_id_str, name))
+                exists_results = exists_pipe.execute()
+            except Exception:  # noqa: BLE001
+                exists_results = [False] * len(plan)
+            for (run_id_str, name), result in zip(plan, exists_results, strict=True):
+                present_keys_by_run.setdefault(run_id_str, {})[name] = bool(result)
+
+        non_ended_runs = [
+            claim_run
+            for claim_run in included_runs
+            if not is_ended(claim_run.run_lifecycle_state)
+        ]
+        run_hash_by_id: dict[str, dict[str, str]] = {}
+        if non_ended_runs:
+            try:
+                hash_pipe = redis_client.pipeline()
+                for claim_run in non_ended_runs:
+                    hash_pipe.hgetall(keys.run_key(str(claim_run.id)))
+                hash_results = hash_pipe.execute()
+            except Exception:  # noqa: BLE001
+                hash_results = [{}] * len(non_ended_runs)
+            for claim_run, hash_value in zip(non_ended_runs, hash_results, strict=True):
+                run_hash_by_id[str(claim_run.id)] = dict(hash_value or {})
+
         for run in included_runs:
             latest_transition_at = getattr(run, "latest_transition_at", None)
             if latest_transition_at is None and run.last_event_at is None:
@@ -358,6 +434,8 @@ def collect_runs(redis_client) -> dict[str, Any]:
                 redis_in_set=redis_in_set,
                 vehicle_claim_ok=vehicle_claim_ok,
                 operator_claim_ok=operator_claim_ok,
+                redis_present_keys=present_keys_by_run.get(run_id_str, {}),
+                redis_hash=run_hash_by_id.get(run_id_str),
             )
             items.append(item)
             # run_lifecycle_state is nullable on the model (Run.run_lifecycle_state);
