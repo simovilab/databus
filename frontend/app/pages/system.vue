@@ -17,6 +17,12 @@ const mqttError = computed(() => {
   if (!services.mqtt.ok) return 'services.mqtt is unavailable'
   return null
 })
+
+const redisInventoryError = computed(() => {
+  const section = snapshot.value?.redis_inventory
+  if (!section) return null
+  return section.ok ? null : section.error
+})
 </script>
 
 <template>
@@ -74,6 +80,21 @@ const mqttError = computed(() => {
               :verdict-counts="mqtt.verdict_counts ?? {}"
             />
           </div>
+        </section>
+
+        <OpsSectionError v-if="redisInventoryError" title="Redis" :error="redisInventoryError" />
+
+        <section v-else-if="snapshot?.redis_inventory.ok">
+          <h2 class="text-sm font-semibold text-highlighted mb-2">
+            Redis
+          </h2>
+          <OpsRedisInventoryCard
+            :families="snapshot.redis_inventory.families"
+            :total-keys="snapshot.redis_inventory.total_keys"
+            :orphan-total="snapshot.redis_inventory.orphan_total"
+            :computed-age-s="snapshot.redis_inventory.computed_age_s"
+            :truncated="snapshot.redis_inventory.truncated"
+          />
         </section>
       </div>
     </template>
