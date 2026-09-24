@@ -1,4 +1,4 @@
-import type { RunFlag, RunState, WarningLevel } from '~/types/ops'
+import type { MqttVerdict, RunFlag, RunState, WarningLevel } from '~/types/ops'
 
 /**
  * Single source of truth for semantic colours/labels used across the ops
@@ -52,6 +52,36 @@ const RUN_FLAG_LABELS: Record<RunFlag, string> = {
 
 export function runFlagLabel(flag: RunFlag | string): string {
   return (RUN_FLAG_LABELS as Record<string, string>)[flag] ?? flag
+}
+
+// ---------------------------------------------------------------------------
+// MQTT verdicts
+// ---------------------------------------------------------------------------
+
+const MQTT_VERDICT_COLORS: Record<MqttVerdict, SemanticColor> = {
+  accepted: 'success',
+  dropped_no_current_run: 'neutral',
+  dropped_bad_topic: 'warning',
+  dropped_invalid_payload: 'warning',
+  dropped_unknown_leaf: 'neutral',
+  error: 'error'
+}
+
+export function mqttVerdictColor(verdict: MqttVerdict | string): SemanticColor {
+  return (MQTT_VERDICT_COLORS as Record<string, SemanticColor>)[verdict] ?? 'neutral'
+}
+
+const MQTT_VERDICT_LABELS: Record<MqttVerdict, string> = {
+  accepted: 'Accepted',
+  dropped_no_current_run: 'No active run',
+  dropped_bad_topic: 'Bad topic',
+  dropped_invalid_payload: 'Invalid payload',
+  dropped_unknown_leaf: 'Unknown leaf',
+  error: 'Error'
+}
+
+export function mqttVerdictLabel(verdict: MqttVerdict | string): string {
+  return (MQTT_VERDICT_LABELS as Record<string, string>)[verdict] ?? verdict
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,22 @@
 <script setup lang="ts">
 const { snapshot } = useOpsSnapshot()
+
+// Narrowed separately from the template: `services` is a discriminated union
+// on `ok`, and Vue template refinement doesn't narrow across sibling
+// v-if/v-else-if blocks reliably.
+const mqtt = computed(() => {
+  const services = snapshot.value?.services
+  if (!services || !services.ok || !services.mqtt.ok) return null
+  return services.mqtt
+})
+
+const mqttError = computed(() => {
+  const services = snapshot.value?.services
+  if (!services) return null
+  if (!services.ok) return services.error
+  if (!services.mqtt.ok) return 'services.mqtt is unavailable'
+  return null
+})
 </script>
 
 <template>
@@ -44,6 +61,20 @@ const { snapshot } = useOpsSnapshot()
             <OpsPositionPollCard :poll="snapshot.tasks.position_poll" />
           </section>
         </template>
+
+        <OpsSectionError v-if="mqttError" title="MQTT" :error="mqttError" />
+
+        <section v-else-if="mqtt">
+          <h2 class="text-sm font-semibold text-highlighted mb-2">
+            Recent MQTT
+          </h2>
+          <div class="rounded-lg border border-default px-4 py-3">
+            <OpsMqttRecentTable
+              :items="mqtt.recent ?? []"
+              :verdict-counts="mqtt.verdict_counts ?? {}"
+            />
+          </div>
+        </section>
       </div>
     </template>
   </UDashboardPanel>
