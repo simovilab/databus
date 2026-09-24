@@ -189,8 +189,12 @@ if VEHICLE_POSITION_MAX_AGE_SECONDS < 0:
 
 # Ops live-monitoring settings
 
-# Age (in seconds) a non-terminal run's state must exceed, with no new
-# lifecycle event, before it is flagged STUCK by GET /api/ops/snapshot.
+# Age (in seconds) a run's state must exceed, with no new lifecycle event,
+# before it is flagged STUCK by GET /api/ops/snapshot. Only applies to the
+# transitional (pre-service) states — Requested, Validated, Initialized,
+# Confirmed, Tracking — not to In Progress or No Signal, where a run is
+# expected to sit for its whole trip duration; telemetry health there is
+# covered by SILENT_VEHICLE instead (see ops.collectors.runs.STUCK_APPLICABLE_STATES).
 OPS_STUCK_THRESHOLD_S = config("OPS_STUCK_THRESHOLD_S", default=900, cast=int)
 if OPS_STUCK_THRESHOLD_S < 0:
     raise ImproperlyConfigured(
