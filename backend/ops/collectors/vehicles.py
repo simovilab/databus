@@ -2,12 +2,15 @@
 
 Sources vehicle ids from two places: Redis (`vehicle:{id}:metadata` hashes)
 and the vehicle ids already resolved by the runs collector (vehicles bound to
-a listed run, even if they have no Redis telemetry yet).
+a listed run, even if they have no Redis telemetry yet) — the latter is used
+only to make sure such vehicles appear in the set.
 
-Stop progress ("progression" in the snapshot contract) is per-run on this
-Redis layout (`run:{run_id}:vehicle_stop_status`), so it is read through the
-vehicle's current run: the listed run it is bound to, else the
-`vehicle:{id}:current_run` claim written by the lifecycle.
+`vehicle:{id}:current_run` (the same claim key `fetch_positions` and the MQTT
+consumer gate on) is the sole source of truth for `current_run_id`: the run
+list can include ended/stale runs and the last one wins, which doesn't
+reflect which run a vehicle is actually claimed by right now. Stop progress
+("progression" in the snapshot contract) is read through that same current
+run id.
 """
 
 import logging
@@ -27,7 +30,7 @@ def _float_or_none(value) -> float | None:
         return None
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -36,12 +39,16 @@ def _int_or_none(value) -> int | None:
         return None
     try:
         return int(float(value))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
 def _position_dict(position: dict) -> dict[str, Any] | None:
-    if not position or position.get("latitude") is None or position.get("longitude") is None:
+    if (
+        not position
+        or position.get("latitude") is None
+        or position.get("longitude") is None
+    ):
         return None
     return {
         "lat": _float_or_none(position.get("latitude")),
@@ -62,6 +69,7 @@ def _progression_dict(progression: dict) -> dict[str, Any] | None:
 
 
 def collect_vehicles(redis_client, run_items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Assemble the ops.snapshot `vehicles` section from Redis."""
     try:
         now = timezone.now()
         max_age_s = settings.VEHICLE_POSITION_MAX_AGE_SECONDS
@@ -76,11 +84,9 @@ def collect_vehicles(redis_client, run_items: list[dict[str, Any]]) -> dict[str,
         except Exception:  # noqa: BLE001
             pass
 
-        run_by_vehicle: dict[str, str] = {}
         for run in run_items:
             for vehicle_id in run.get("vehicle_ids", []):
                 vehicle_ids.add(vehicle_id)
-                run_by_vehicle[vehicle_id] = run["id"]
 
         items = []
         for vehicle_id in sorted(vehicle_ids):
@@ -88,12 +94,10 @@ def collect_vehicles(redis_client, run_items: list[dict[str, Any]]) -> dict[str,
                 position = redis_client.hgetall(keys.position_key(vehicle_id))
             except Exception:  # noqa: BLE001
                 position = {}
-            current_run_id = run_by_vehicle.get(vehicle_id)
-            if current_run_id is None:
-                try:
-                    current_run_id = redis_client.get(keys.current_run_key(vehicle_id))
-                except Exception:  # noqa: BLE001
-                    current_run_id = None
+            try:
+                current_run_id = redis_client.get(keys.current_run_key(vehicle_id))
+            except Exception:  # noqa: BLE001
+                current_run_id = None
             progression = {}
             if current_run_id:
                 try:

@@ -29,7 +29,9 @@ class TestCollectVehicles:
             "run:run-9:vehicle_stop_status",
             mapping={"current_status": "IN_TRANSIT_TO", "stop_id": "S1"},
         )
-        r.hset("vehicle:v1:occupancy", mapping={"occupancy_status": "MANY_SEATS_AVAILABLE"})
+        r.hset(
+            "vehicle:v1:occupancy", mapping={"occupancy_status": "MANY_SEATS_AVAILABLE"}
+        )
 
         with patch("ops.collectors.vehicles.timezone") as mock_tz:
             mock_tz.now.return_value = _NOW
@@ -60,10 +62,37 @@ class TestCollectVehicles:
         assert result["ok"] is True
         item = result["items"][0]
         assert item["id"] == "v2"
-        assert item["current_run_id"] == "run-1"
+        # No vehicle:v2:current_run claim key in Redis, so current_run_id is
+        # None even though the run list binds v2 to run-1 (the binding is
+        # only used to make v2 appear in the vehicle set).
+        assert item["current_run_id"] is None
         assert item["position"] is None
         assert item["last_ping_age_s"] is None
         assert item["stale"] is True  # missing timestamp -> treated as stale
+
+    def test_current_run_id_comes_from_redis_not_run_list(self):
+        # Ground-truth bug: a vehicle listed against a stale/cancelled run in
+        # the run list must NOT be shown as linked to it once Redis says the
+        # vehicle's actual claim points elsewhere (or nowhere).
+        r = FakeRedis()
+        r.set("vehicle:v3:current_run", "run-current")
+        run_items = [{"id": "run-stale", "vehicle_ids": ["v3"]}]
+
+        result = collect_vehicles(r, run_items=run_items)
+
+        item = result["items"][0]
+        assert item["id"] == "v3"
+        assert item["current_run_id"] == "run-current"
+
+    def test_current_run_id_none_when_no_redis_claim_key(self):
+        r = FakeRedis()
+        run_items = [{"id": "run-cancelled", "vehicle_ids": ["v4"]}]
+
+        result = collect_vehicles(r, run_items=run_items)
+
+        item = result["items"][0]
+        assert item["id"] == "v4"
+        assert item["current_run_id"] is None
 
     def test_unexpected_failure_is_isolated(self):
         # run_items=None breaks the `for run in run_items` loop outside any
