@@ -76,12 +76,15 @@ def _in_service_trips(feed: Feed, now_dt) -> list[dict[str, Any]]:
     if not trips:
         return []
 
+    # Keyed on the plain trip_id column, not linked_trip: the bulk importer
+    # bypasses StopTime.save() (feed/models.py), so linked_trip is NULL on
+    # real imported data while trip_id is always populated.
     windows = {
-        row["linked_trip__trip_id"]: (row["first_dep"], row["last_arr"])
+        row["trip_id"]: (row["first_dep"], row["last_arr"])
         for row in StopTime.objects.filter(
-            feed=feed, linked_trip__trip_id__in=[t["trip_id"] for t in trips]
+            feed=feed, trip_id__in=[t["trip_id"] for t in trips]
         )
-        .values("linked_trip__trip_id")
+        .values("trip_id")
         .annotate(first_dep=Min("departure_time"), last_arr=Max("arrival_time"))
     }
 

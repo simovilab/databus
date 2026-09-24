@@ -125,6 +125,19 @@ class TestCollectGtfsCoverage:
         untracked_ids = {t["trip_id"] for t in result["untracked_trips"]}
         assert untracked_ids == {"t2"}
 
+    def test_scheduled_now_counts_trip_with_unpopulated_linked_trip_fk(self):
+        """Real imported data: linked_trip is NULL (bulk importer bypasses
+        StopTime.save()), only the plain trip_id column is populated. A
+        trip in its window must still count as scheduled_now (G1-fix)."""
+        _make_feed_with_trip("t1", "weekday", "08:00:00", "08:30:00")
+        # Simulate the bulk importer: null out linked_trip like real data,
+        # bypassing StopTime.save() (which would normally re-populate it).
+        StopTime.objects.filter(trip_id="t1").update(linked_trip=None)
+
+        result = collect_gtfs_coverage(now_dt=NOW)
+        assert result["ok"] is True
+        assert result["scheduled_now"] == 1
+
     def test_run_trip_issues_for_unknown_and_unscheduled_trip(self):
         _make_feed_with_trip("t1", "weekday", "08:00:00", "08:30:00")
         _make_feed_with_trip("t5", "weekend", "08:00:00", "08:30:00")
