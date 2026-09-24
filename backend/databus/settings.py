@@ -213,6 +213,16 @@ if OPS_RECENTLY_ENDED_WINDOW_S < 0:
         f"(got {OPS_RECENTLY_ENDED_WINDOW_S})."
     )
 
+# Days before the current GTFS feed's validity window ends at which
+# GET /api/ops/snapshot starts warning GTFS_EXPIRING (see
+# ops.collectors.gtfs_schedule).
+OPS_GTFS_EXPIRY_WARN_DAYS = config("OPS_GTFS_EXPIRY_WARN_DAYS", default=14, cast=int)
+if OPS_GTFS_EXPIRY_WARN_DAYS < 0:
+    raise ImproperlyConfigured(
+        "OPS_GTFS_EXPIRY_WARN_DAYS must be a non-negative integer "
+        f"(got {OPS_GTFS_EXPIRY_WARN_DAYS})."
+    )
+
 # Celery settings
 
 CELERY_BROKER_URL = (
