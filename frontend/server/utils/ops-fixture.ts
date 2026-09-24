@@ -118,6 +118,32 @@ function mqttVerdictCounts(recent: MqttRecentItem[]): Record<string, number> {
   }, {})
 }
 
+// GTFS-RT validation is realistically "mostly TRIP_START_MISSING": real
+// runs never populate trip start_date/start_time (seen live), a warn-level
+// finding on nearly every entity. An occasional 5-of-45s window adds a
+// STOP_ID_UNKNOWN error to exercise the error-badge/GTFS_RT_ERRORS path.
+function buildValidation(entities: number, exampleIds: string[]) {
+  const errorWindow = elapsedS() % 45 < 5
+  return {
+    TRIP_START_MISSING: {
+      count: entities,
+      severity: 'warn' as const,
+      rule: 'E006',
+      examples: exampleIds.slice(0, 3)
+    },
+    ...(errorWindow
+      ? {
+          STOP_ID_UNKNOWN: {
+            count: 2,
+            severity: 'error' as const,
+            rule: 'E011',
+            examples: exampleIds.slice(0, 2)
+          }
+        }
+      : {})
+  }
+}
+
 function buildFeeds() {
   // trip_updates has never built for 6 of every 30 seconds, to exercise the
   // FEED_NEVER_BUILT warning and the "never built" null rendering.
@@ -132,7 +158,8 @@ function buildFeeds() {
       stale_excluded: 2,
       max_age_s: 120,
       last_error: null,
-      last_error_age_s: null
+      last_error_age_s: null,
+      validation: buildValidation(34, ['V-12', 'V-07', 'V-03'])
     },
     trip_updates: neverBuiltWindow
       ? {
@@ -141,14 +168,16 @@ function buildFeeds() {
           entities: null,
           // Demo data for the FEED_STALE-with-error rendering.
           last_error: 'KeyError: missing trip_id for run 1002',
-          last_error_age_s: Math.round(elapsedS() % 30)
+          last_error_age_s: Math.round(elapsedS() % 30),
+          validation: null
         }
       : {
           last_built_age_s: Math.round(oscillate(12, 10)),
           header_timestamp: Math.floor(Date.now() / 1000),
           entities: 21,
           last_error: null,
-          last_error_age_s: null
+          last_error_age_s: null,
+          validation: buildValidation(21, ['V-12', 'V-03'])
         }
   }
 }

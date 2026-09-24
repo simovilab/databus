@@ -137,6 +137,24 @@ export type ServicesSection = z.infer<typeof servicesSectionSchema>
 // feeds
 // ---------------------------------------------------------------------------
 
+// One code's worth of GTFS-Realtime validation findings for a just-built
+// feed (schedule_engine/validation.py's per-code summary). `rule` is a
+// MobilityData gtfs-realtime-validator rule id (e.g. "E003") when the check
+// matches one, null when it's databus-specific. `examples` holds up to 3
+// entity ids.
+const gtfsRtValidationIssueSchema = z.object({
+  count: z.number(),
+  severity: z.enum(['error', 'warn']),
+  rule: z.string().nullable(),
+  examples: z.array(z.string())
+})
+export type GtfsRtValidationIssue = z.infer<typeof gtfsRtValidationIssueSchema>
+
+// Keyed by validation code (e.g. "TRIP_ID_UNKNOWN"). Null when validation
+// has never run for this feed build.
+const gtfsRtValidationSchema = z.record(z.string(), gtfsRtValidationIssueSchema)
+export type GtfsRtValidation = z.infer<typeof gtfsRtValidationSchema>
+
 const vehiclePositionsSchema = z.object({
   last_built_age_s: z.number().nullable(),
   header_timestamp: z.number().nullish(),
@@ -146,7 +164,8 @@ const vehiclePositionsSchema = z.object({
   // Short exception type + message from the most recent build failure;
   // null once the next build succeeds or no failure was ever recorded.
   last_error: z.string().nullable(),
-  last_error_age_s: z.number().nullable()
+  last_error_age_s: z.number().nullable(),
+  validation: gtfsRtValidationSchema.nullable()
 })
 
 const tripUpdatesSchema = z.object({
@@ -154,7 +173,8 @@ const tripUpdatesSchema = z.object({
   header_timestamp: z.number().nullish(),
   entities: z.number().nullable(),
   last_error: z.string().nullable(),
-  last_error_age_s: z.number().nullable()
+  last_error_age_s: z.number().nullable(),
+  validation: gtfsRtValidationSchema.nullable()
 })
 
 export const feedsSectionSchema = okOrError({
