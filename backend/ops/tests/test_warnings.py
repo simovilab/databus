@@ -176,6 +176,54 @@ class TestFeedNeverBuiltWarning:
         assert all(w["code"] != "FEED_NEVER_BUILT" for w in warnings)
 
 
+class TestGtfsRtValidationWarnings:
+    def test_error_codes_produce_gtfs_rt_errors_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["validation"] = {
+            "TRIP_ID_UNKNOWN": {
+                "count": 3,
+                "severity": "error",
+                "rule": "E003",
+                "examples": ["v1"],
+            }
+        }
+        warnings = build_warnings(snapshot)
+        found = next(w for w in warnings if w["code"] == "GTFS_RT_ERRORS")
+        assert found["level"] == "error"
+        assert found["ref"] == "feeds.vehicle_positions"
+        assert "TRIP_ID_UNKNOWN x3" in found["msg"]
+
+    def test_warn_codes_produce_gtfs_rt_warnings_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["trip_updates"]["validation"] = {
+            "TRIP_START_MISSING": {
+                "count": 5,
+                "severity": "warn",
+                "rule": "E006",
+                "examples": ["v1"],
+            }
+        }
+        warnings = build_warnings(snapshot)
+        found = next(w for w in warnings if w["code"] == "GTFS_RT_WARNINGS")
+        assert found["level"] == "warn"
+        assert found["ref"] == "feeds.trip_updates"
+        assert "TRIP_START_MISSING x5" in found["msg"]
+
+    def test_no_validation_no_warning(self):
+        warnings = build_warnings(_base_snapshot())
+        assert all(
+            w["code"] not in ("GTFS_RT_ERRORS", "GTFS_RT_WARNINGS") for w in warnings
+        )
+
+    def test_null_validation_no_warning(self):
+        snapshot = _base_snapshot()
+        snapshot["feeds"]["vehicle_positions"]["validation"] = None
+        warnings = build_warnings(snapshot)
+        assert all(
+            w["code"] not in ("GTFS_RT_ERRORS", "GTFS_RT_WARNINGS") for w in warnings
+        )
+
+
 class TestRunFlagWarnings:
     def test_stuck_run_produces_warning(self):
         snapshot = _base_snapshot()

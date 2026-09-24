@@ -19,7 +19,11 @@ class TestCollectFeeds:
         )
         r.hset(
             "ops:feed:trip_updates",
-            mapping={"last_built_at": 999_985, "header_timestamp": 999_985, "entities": 2},
+            mapping={
+                "last_built_at": 999_985,
+                "header_timestamp": 999_985,
+                "entities": 2,
+            },
         )
         monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
 
@@ -61,7 +65,11 @@ class TestCollectFeeds:
         r = FakeRedis()
         r.hset(
             "ops:feed:vehicle_positions",
-            mapping={"last_built_at": 999_990, "header_timestamp": 999_990, "entities": 3},
+            mapping={
+                "last_built_at": 999_990,
+                "header_timestamp": 999_990,
+                "entities": 3,
+            },
         )
         monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
 
@@ -94,6 +102,69 @@ class TestCollectFeeds:
         tu = result["trip_updates"]
         assert tu["last_built_age_s"] is None
         assert tu["entities"] is None
+
+    def test_validation_present_when_recorded(self, monkeypatch):
+        r = FakeRedis()
+        r.hset(
+            "ops:feed:vehicle_positions",
+            mapping={
+                "last_built_at": 999_990,
+                "header_timestamp": 999_990,
+                "entities": 3,
+                "validation_at": 999_990,
+                "validation": (
+                    '{"TRIP_ID_UNKNOWN": '
+                    '{"count": 2, "severity": "error", "rule": "E003", '
+                    '"examples": ["v1", "v2"]}}'
+                ),
+            },
+        )
+        monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
+
+        result = collect_feeds(now_epoch=1_000_000)
+
+        vp = result["vehicle_positions"]
+        assert vp["validation"] == {
+            "TRIP_ID_UNKNOWN": {
+                "count": 2,
+                "severity": "error",
+                "rule": "E003",
+                "examples": ["v1", "v2"],
+            }
+        }
+
+    def test_validation_null_when_never_run(self, monkeypatch):
+        r = FakeRedis()
+        r.hset(
+            "ops:feed:vehicle_positions",
+            mapping={
+                "last_built_at": 999_990,
+                "header_timestamp": 999_990,
+                "entities": 3,
+            },
+        )
+        monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
+
+        result = collect_feeds(now_epoch=1_000_000)
+
+        assert result["vehicle_positions"]["validation"] is None
+
+    def test_validation_null_when_malformed_json(self, monkeypatch):
+        r = FakeRedis()
+        r.hset(
+            "ops:feed:vehicle_positions",
+            mapping={
+                "last_built_at": 999_990,
+                "header_timestamp": 999_990,
+                "entities": 3,
+                "validation": "{not json",
+            },
+        )
+        monkeypatch.setattr("ops.collectors.feeds.get_redis", lambda: r)
+
+        result = collect_feeds(now_epoch=1_000_000)
+
+        assert result["vehicle_positions"]["validation"] is None
 
     def test_redis_failure_is_isolated(self, monkeypatch):
         def _boom():

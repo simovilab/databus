@@ -168,6 +168,42 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                     }
                 )
 
+            validation = feed.get("validation") or {}
+            error_codes = {
+                code: v
+                for code, v in validation.items()
+                if v.get("severity") == "error"
+            }
+            warn_codes = {
+                code: v for code, v in validation.items() if v.get("severity") == "warn"
+            }
+            if error_codes:
+                top = sorted(
+                    error_codes.items(), key=lambda kv: kv[1]["count"], reverse=True
+                )[:3]
+                top_msg = ", ".join(f"{code} x{v['count']}" for code, v in top)
+                warnings.append(
+                    {
+                        "level": "error",
+                        "code": "GTFS_RT_ERRORS",
+                        "ref": f"feeds.{feed_name}",
+                        "msg": f"{feed_name} GTFS-RT validation: {top_msg}.",
+                    }
+                )
+            if warn_codes:
+                top = sorted(
+                    warn_codes.items(), key=lambda kv: kv[1]["count"], reverse=True
+                )[:3]
+                top_msg = ", ".join(f"{code} x{v['count']}" for code, v in top)
+                warnings.append(
+                    {
+                        "level": "warn",
+                        "code": "GTFS_RT_WARNINGS",
+                        "ref": f"feeds.{feed_name}",
+                        "msg": f"{feed_name} GTFS-RT validation: {top_msg}.",
+                    }
+                )
+
     runs_section = snapshot.get("runs") or {}
     if runs_section.get("ok"):
         for item in runs_section.get("items", []):

@@ -16,8 +16,15 @@ since it comes from Django settings, not feed-build data.
 (short exception type + message, cleared on the next successful build);
 both are null when the last build succeeded or no failure was ever
 recorded.
+
+`validation` surfaces schedule_engine.validation's per-build GTFS-RT
+validation summary (written by tasks.py's `_record_ops_feed_validation`),
+parsed from its compact JSON form: `{code: {count, severity, rule,
+examples}}`. Null when validation has never run for this feed (pre-G2 hash,
+or a validation run that itself failed — see `validation_error`).
 """
 
+import json
 import logging
 import time
 from typing import Any, cast
@@ -50,6 +57,17 @@ def _int_or_none(value: str | None) -> int | None:
     return int(float(value))
 
 
+def _validation_or_none(raw: str | None) -> dict[str, Any] | None:
+    """Parse the `validation` hash field's compact JSON, tolerating corruption."""
+    if not raw:
+        return None
+    try:
+        return cast("dict[str, Any]", json.loads(raw))
+    except ValueError, TypeError:
+        logger.warning("ops.collectors.feeds: malformed validation JSON, dropping")
+        return None
+
+
 def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
     """Assemble the `feeds` section from the `ops:feed:*` Redis hashes."""
     try:
@@ -74,6 +92,7 @@ def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
             "max_age_s": settings.VEHICLE_POSITION_MAX_AGE_SECONDS,
             "last_error": vp.get("last_error") or None,
             "last_error_age_s": _age_s(vp.get("last_error_at"), now_epoch),
+            "validation": _validation_or_none(vp.get("validation")),
         }
         trip_updates = {
             "last_built_age_s": _age_s(tu.get("last_built_at"), now_epoch),
@@ -81,6 +100,7 @@ def collect_feeds(now_epoch: float | None = None) -> dict[str, Any]:
             "entities": _int_or_default(tu.get("entities")) if tu_built else None,
             "last_error": tu.get("last_error") or None,
             "last_error_age_s": _age_s(tu.get("last_error_at"), now_epoch),
+            "validation": _validation_or_none(tu.get("validation")),
         }
         return {
             "ok": True,
