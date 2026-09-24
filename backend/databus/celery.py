@@ -79,3 +79,10 @@ app.conf.beat_schedule = {
         "schedule": crontab(minute=30),
     },
 }
+
+# Import registers ops.task_heartbeats' task_prerun/task_postrun/task_failure
+# signal handlers (module-level `@signal.connect`), which record per
+# beat-scheduled-task heartbeats read by ops.collectors.tasks. Must be
+# imported after `app.conf.beat_schedule` is set since the module reads it
+# at import time to derive BEAT_TASK_INTERVALS.
+import ops.task_heartbeats  # noqa: E402,F401

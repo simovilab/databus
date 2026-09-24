@@ -331,6 +331,49 @@ function buildRecentTransitions() {
   }
 }
 
+const BEAT_TASKS: Array<{ name: string, interval_s: number }> = [
+  { name: 'schedule_engine.tasks.build_vehicle_positions', interval_s: 15 },
+  { name: 'schedule_engine.tasks.build_trip_updates', interval_s: 15 },
+  { name: 'realtime_engine.tasks.scan_stale_runs', interval_s: 30 },
+  { name: 'realtime_engine.tasks.fetch_positions', interval_s: 10 },
+  { name: 'schedule_engine.tasks.build_schedule', interval_s: 86400 }
+]
+
+function buildTasks() {
+  // realtime_engine.tasks.scan_stale_runs goes overdue for 10 of every 60
+  // seconds, to exercise TASK_OVERDUE without ever tripping SCHEDULER_DOWN.
+  const overdueWindow = elapsedS() % 60 < 10
+
+  const items = BEAT_TASKS.map(({ name, interval_s }) => {
+    const overdue = overdueWindow && name === 'realtime_engine.tasks.scan_stale_runs'
+    const lastStartedAgeS = overdue ? interval_s * 4 : Math.round(oscillate(interval_s, interval_s * 0.6))
+    return {
+      name,
+      interval_s,
+      last_started_age_s: lastStartedAgeS,
+      last_finished_age_s: Math.max(0, lastStartedAgeS - 1),
+      duration_ms: Math.round(20 + oscillate(20, 60)),
+      last_status: 'ok' as const,
+      last_error: null
+    }
+  })
+
+  return {
+    ok: true as const,
+    items,
+    position_poll: {
+      sensors_active: 4,
+      sensors_in_service: 3,
+      readings_received: 3,
+      readings_published: 3,
+      failure_count: 0,
+      failures: [],
+      duration_ms: Math.round(80 + oscillate(10, 40)),
+      age_s: Math.round(oscillate(10, 9))
+    }
+  }
+}
+
 function currentStartDate(): string {
   const now = new Date()
   const y = now.getFullYear()
@@ -353,6 +396,7 @@ export function buildOpsFixtureSnapshot(): OpsSnapshot {
     feeds: buildFeeds(),
     runs: buildRuns(),
     vehicles: buildVehicles(),
-    recent_transitions: buildRecentTransitions()
+    recent_transitions: buildRecentTransitions(),
+    tasks: buildTasks()
   }
 }

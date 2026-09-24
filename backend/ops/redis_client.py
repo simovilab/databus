@@ -13,4 +13,24 @@ from schedule_engine.tasks import get_redis
 # drift on the key string.
 MQTT_LAST_MESSAGE_AT_KEY = "ops:mqtt:last_message_at"
 
-__all__ = ["get_redis", "MQTT_LAST_MESSAGE_AT_KEY"]
+# Written by ops.task_heartbeats' Celery signal handlers, one hash per
+# beat-scheduled task name, read by ops.collectors.tasks.
+TASK_HEARTBEAT_KEY_PREFIX = "ops:task:"
+
+# Written by realtime_engine.tasks.fetch_positions at the end of every poll,
+# read by ops.collectors.tasks.
+POSITION_POLL_KEY = "ops:poll:positions"
+
+
+def task_heartbeat_key(task_name: str) -> str:
+    """Return the `ops:task:<task_name>` hash key for a beat-scheduled task."""
+    return f"{TASK_HEARTBEAT_KEY_PREFIX}{task_name}"
+
+
+__all__ = [
+    "get_redis",
+    "MQTT_LAST_MESSAGE_AT_KEY",
+    "TASK_HEARTBEAT_KEY_PREFIX",
+    "POSITION_POLL_KEY",
+    "task_heartbeat_key",
+]

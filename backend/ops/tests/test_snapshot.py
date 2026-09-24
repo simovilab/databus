@@ -21,13 +21,21 @@ CONTRACT_TOP_LEVEL_KEYS = {
     "runs",
     "vehicles",
     "recent_transitions",
+    "tasks",
 }
 
 
 def _patched_collectors(**overrides):
     defaults = dict(
-        collect_services=lambda: {"ok": True, "database": {"ok": True, "latency_ms": 1.0}},
-        collect_feeds=lambda **kw: {"ok": True, "vehicle_positions": {}, "trip_updates": {}},
+        collect_services=lambda: {
+            "ok": True,
+            "database": {"ok": True, "latency_ms": 1.0},
+        },
+        collect_feeds=lambda **kw: {
+            "ok": True,
+            "vehicle_positions": {},
+            "trip_updates": {},
+        },
         collect_runs=lambda redis_client: {
             "ok": True,
             "stuck_threshold_s": 900,
@@ -41,6 +49,7 @@ def _patched_collectors(**overrides):
             "items": [],
             "rejected_by_guard": {},
         },
+        collect_tasks=lambda **kw: {"ok": True, "items": [], "position_poll": None},
     )
     defaults.update(overrides)
     return defaults
@@ -56,6 +65,7 @@ class TestBuildSnapshotShape:
             patch("ops.snapshot.collect_runs", patches["collect_runs"]),
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
+            patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
         ):
             result = snapshot_module.build_snapshot()
 
@@ -74,6 +84,7 @@ class TestBuildSnapshotShape:
             patch("ops.snapshot.collect_runs", patches["collect_runs"]),
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
+            patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
         ):
             result = snapshot_module.build_snapshot()
 
@@ -113,6 +124,7 @@ class TestGetCachedSnapshot:
             patch("ops.snapshot.collect_runs", patches["collect_runs"]),
             patch("ops.snapshot.collect_vehicles", patches["collect_vehicles"]),
             patch("ops.snapshot.collect_transitions", patches["collect_transitions"]),
+            patch("ops.snapshot.collect_tasks", patches["collect_tasks"]),
         ):
             first = snapshot_module.get_cached_snapshot()
             second = snapshot_module.get_cached_snapshot()

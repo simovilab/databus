@@ -17,12 +17,14 @@ realtime_engine/tests/test_fetch_positions.py``. No test here ever queries a
 real database.
 """
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from celery.exceptions import SoftTimeLimitExceeded
 
 from operations.models import Sensor
+from ops.redis_client import POSITION_POLL_KEY
 
 import realtime_engine.sources as sources_module
 import realtime_engine.sources.publisher as publisher_module
@@ -78,9 +80,7 @@ def test_fetch_positions_filters_out_of_service_vehicles(monkeypatch):
     monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
 
     fake_publisher = MagicMock()
-    monkeypatch.setattr(
-        publisher_module, "MqttPublisher", lambda: fake_publisher
-    )
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: fake_publisher)
 
     result = fetch_positions()
 
@@ -105,9 +105,7 @@ def test_fetch_positions_skips_publish_when_no_in_service_readings(monkeypatch):
     monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
 
     fake_publisher = MagicMock()
-    monkeypatch.setattr(
-        publisher_module, "MqttPublisher", lambda: fake_publisher
-    )
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: fake_publisher)
 
     result = fetch_positions()
 
@@ -142,9 +140,7 @@ def test_fetch_positions_isolates_a_raising_sensor(monkeypatch):
     monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
 
     fake_publisher = MagicMock()
-    monkeypatch.setattr(
-        publisher_module, "MqttPublisher", lambda: fake_publisher
-    )
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: fake_publisher)
 
     # Must not raise even though one sensor's fetch blows up.
     result = fetch_positions()
@@ -297,9 +293,7 @@ def test_fetch_positions_handles_soft_time_limit_mid_loop(monkeypatch, caplog):
 
     sensor_a = _make_sensor(sensor_id="sensor-a")
     sensor_b = _make_sensor(sensor_id="sensor-b")
-    monkeypatch.setattr(
-        Sensor, "objects", _fake_sensor_manager([sensor_a, sensor_b])
-    )
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([sensor_a, sensor_b]))
 
     fake_adapter = MagicMock()
 
@@ -322,3 +316,82 @@ def test_fetch_positions_handles_soft_time_limit_mid_loop(monkeypatch, caplog):
     fake_publisher.publish_batch.assert_not_called()
     assert "sensor-a" in caplog.text
     assert "soft time limit" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# ops:poll:positions instrumentation (E1.2) -- never breaks the poll, and
+# summarizes exactly what ops.collectors.tasks expects to read back.
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_positions_records_ops_poll_summary_on_success(monkeypatch):
+    fake_r = _fake_redis()
+    monkeypatch.setattr(tasks_module, "redis_client", fake_r)
+
+    sensor = _make_sensor()
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([sensor]))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.return_value = [
+        (IN_SERVICE_VEHICLE_ID, {"latitude": 1.0, "longitude": 2.0}),
+        (OUT_OF_SERVICE_VEHICLE_ID, {"latitude": 3.0, "longitude": 4.0}),
+    ]
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: MagicMock())
+
+    fetch_positions()
+
+    key, mapping = (
+        fake_r.hset.call_args_list[-1].args[0],
+        fake_r.hset.call_args_list[-1].kwargs["mapping"],
+    )
+    assert key == POSITION_POLL_KEY
+    assert mapping["sensors_active"] == 1
+    assert mapping["sensors_in_service"] == 1
+    assert mapping["readings_received"] == 2
+    assert mapping["readings_published"] == 1
+    assert mapping["failure_count"] == 0
+    assert json.loads(mapping["failures_json"]) == []
+    assert mapping["duration_ms"] >= 0
+    assert "at" in mapping
+
+
+def test_fetch_positions_records_failure_details_in_ops_poll_summary(monkeypatch):
+    fake_r = _fake_redis()
+    monkeypatch.setattr(tasks_module, "redis_client", fake_r)
+
+    bad_sensor = _make_sensor(sensor_id="sensor-bad")
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([bad_sensor]))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.side_effect = ConnectionError("upstream is down")
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: MagicMock())
+
+    fetch_positions()
+
+    mapping = fake_r.hset.call_args_list[-1].kwargs["mapping"]
+    assert mapping["failure_count"] == 1
+    failures = json.loads(mapping["failures_json"])
+    assert failures == [{"sensor_id": "sensor-bad", "error": "upstream is down"}]
+
+
+def test_fetch_positions_ops_poll_summary_never_breaks_the_task(monkeypatch):
+    """A Redis error while recording the poll summary must not propagate."""
+    fake_r = _fake_redis()
+    fake_r.hset.side_effect = ConnectionError("redis down")
+    monkeypatch.setattr(tasks_module, "redis_client", fake_r)
+
+    sensor = _make_sensor()
+    monkeypatch.setattr(Sensor, "objects", _fake_sensor_manager([sensor]))
+
+    fake_adapter = MagicMock()
+    fake_adapter.fetch.return_value = [
+        (IN_SERVICE_VEHICLE_ID, {"latitude": 1.0, "longitude": 2.0}),
+    ]
+    monkeypatch.setattr(sources_module, "get_adapter", lambda kind: fake_adapter)
+    monkeypatch.setattr(publisher_module, "MqttPublisher", lambda: MagicMock())
+
+    # Must not raise despite the Redis hset failure.
+    result = fetch_positions()
+    assert "published 1" in result

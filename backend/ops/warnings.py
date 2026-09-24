@@ -12,6 +12,21 @@ from typing import Any
 FEED_BUILD_INTERVAL_S = 15
 FEED_STALE_MULTIPLIER = 3
 
+# A beat task is overdue once its last start exceeds this multiple of its
+# own interval, with a 60s floor so a fast task (e.g. fetch-positions at
+# 10s) doesn't flap on a single missed tick.
+TASK_OVERDUE_MULTIPLIER = 3
+TASK_OVERDUE_MIN_S = 60
+
+
+def _task_queue_name(task_name: str) -> str | None:
+    """Map a beat-scheduled task's dotted name to the Celery queue it runs on."""
+    if task_name.startswith("realtime_engine."):
+        return "realtime_engine"
+    if task_name.startswith("schedule_engine."):
+        return "schedule_engine"
+    return None
+
 
 def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
     """Derive the top-level `warnings` list from an assembled ops snapshot."""
@@ -23,6 +38,7 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
         "runs",
         "vehicles",
         "recent_transitions",
+        "tasks",
     ):
         section = snapshot.get(section_name) or {}
         if not section.get("ok", True):
@@ -130,6 +146,75 @@ def build_warnings(snapshot: dict[str, Any]) -> list[dict[str, str]]:
                         "code": code,
                         "ref": item.get("id"),
                         "msg": f"Run {item.get('id')} flagged {flag}.",
+                    }
+                )
+
+    tasks_section = snapshot.get("tasks") or {}
+    if tasks_section.get("ok"):
+        items = tasks_section.get("items", [])
+        active_queue_names: set[str] = set()
+        services_for_tasks = snapshot.get("services") or {}
+        if services_for_tasks.get("ok"):
+            celery = services_for_tasks.get("celery") or {}
+            if celery.get("ok"):
+                for worker in celery.get("workers") or []:
+                    active_queue_names.update(worker.get("queues") or [])
+
+        overdue_items = []
+        for item in items:
+            queue = _task_queue_name(item.get("name", ""))
+            # Only judge a task overdue while its own worker is confirmed up;
+            # a down worker is already a QUEUE_NO_CONSUMER/NO_CELERY_WORKERS
+            # warning, not a scheduler problem.
+            if queue is not None and queue not in active_queue_names:
+                continue
+            interval = item.get("interval_s") or 0
+            threshold = max(interval * TASK_OVERDUE_MULTIPLIER, TASK_OVERDUE_MIN_S)
+            age = item.get("last_started_age_s")
+            if age is None or age > threshold:
+                overdue_items.append(item)
+
+        if items and len(overdue_items) == len(items):
+            # Every beat task overdue at once is Celery beat itself being
+            # down, not N independent task problems — one consolidated
+            # warning instead of N per-task ones.
+            warnings.append(
+                {
+                    "level": "error",
+                    "code": "SCHEDULER_DOWN",
+                    "ref": "tasks",
+                    "msg": "All beat-scheduled tasks are overdue; "
+                    "Celery beat (the scheduler) is likely down.",
+                }
+            )
+        else:
+            for item in overdue_items:
+                age = item.get("last_started_age_s")
+                age_desc = (
+                    "never run" if age is None else f"last started {age:.0f}s ago"
+                )
+                warnings.append(
+                    {
+                        "level": "error",
+                        "code": "TASK_OVERDUE",
+                        "ref": item.get("name"),
+                        "msg": f"{item.get('name')} is overdue: {age_desc} "
+                        f"(expected every {item.get('interval_s'):.0f}s).",
+                    }
+                )
+
+        position_poll = tasks_section.get("position_poll")
+        if position_poll and position_poll.get("sensors_in_service", 0) > 0:
+            if position_poll.get("failure_count", 0) >= position_poll.get(
+                "sensors_in_service", 0
+            ):
+                warnings.append(
+                    {
+                        "level": "error",
+                        "code": "POLL_ALL_FAILED",
+                        "ref": "tasks.position_poll",
+                        "msg": f"All {position_poll.get('sensors_in_service')} "
+                        "in-service position sensor(s) failed on the last poll.",
                     }
                 )
 

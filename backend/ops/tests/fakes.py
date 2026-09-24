@@ -32,6 +32,11 @@ class FakeRedis:
         bucket = self._hashes.setdefault(key, {})
         bucket[field] = str(int(bucket.get(field, 0)) + amount)
 
+    def hdel(self, key, *fields):
+        bucket = self._hashes.get(key, {})
+        for field in fields:
+            bucket.pop(field, None)
+
     def expire(self, key, seconds):
         return True
 

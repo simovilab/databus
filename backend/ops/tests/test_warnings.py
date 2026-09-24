@@ -7,7 +7,10 @@ def _base_snapshot(**overrides):
     snapshot = {
         "services": {
             "ok": True,
-            "celery": {"ok": True, "workers": [{"name": "w1", "active": 0, "queues": []}]},
+            "celery": {
+                "ok": True,
+                "workers": [{"name": "w1", "active": 0, "queues": []}],
+            },
             "mqtt": {"ok": True, "last_message_age_s": 1.0},
         },
         "feeds": {
@@ -156,3 +159,145 @@ class TestRunFlagWarnings:
         warnings = build_warnings(snapshot)
         codes = {w["code"] for w in warnings if w["ref"] == "run-1"}
         assert codes == {"RUN_STUCK", "SILENT_VEHICLE"}
+
+
+class TestTaskOverdueWarnings:
+    def _snapshot_with_tasks(self, items, position_poll=None):
+        snapshot = _base_snapshot()
+        snapshot["services"]["celery"]["workers"] = [
+            {
+                "name": "w1",
+                "active": 0,
+                "queues": ["realtime_engine", "schedule_engine"],
+            }
+        ]
+        snapshot["tasks"] = {
+            "ok": True,
+            "items": items,
+            "position_poll": position_poll,
+        }
+        return snapshot
+
+    def test_fresh_task_produces_no_warning(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": 5.0,
+                }
+            ]
+        )
+        warnings = build_warnings(snapshot)
+        assert all(
+            w["code"] not in ("TASK_OVERDUE", "SCHEDULER_DOWN") for w in warnings
+        )
+
+    def test_one_overdue_task_produces_task_overdue(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": 500.0,
+                },
+                {
+                    "name": "realtime_engine.tasks.fetch_positions",
+                    "interval_s": 10.0,
+                    "last_started_age_s": 5.0,
+                },
+            ]
+        )
+        warnings = build_warnings(snapshot)
+        overdue = [w for w in warnings if w["code"] == "TASK_OVERDUE"]
+        assert len(overdue) == 1
+        assert overdue[0]["ref"] == "realtime_engine.tasks.scan_stale_runs"
+        assert overdue[0]["level"] == "error"
+        assert all(w["code"] != "SCHEDULER_DOWN" for w in warnings)
+
+    def test_never_run_task_counts_as_overdue(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": None,
+                }
+            ]
+        )
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "SCHEDULER_DOWN" for w in warnings)
+
+    def test_all_tasks_overdue_produces_one_scheduler_down_not_per_task(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "realtime_engine.tasks.scan_stale_runs",
+                    "interval_s": 30.0,
+                    "last_started_age_s": 500.0,
+                },
+                {
+                    "name": "realtime_engine.tasks.fetch_positions",
+                    "interval_s": 10.0,
+                    "last_started_age_s": 500.0,
+                },
+            ]
+        )
+        warnings = build_warnings(snapshot)
+        assert sum(1 for w in warnings if w["code"] == "SCHEDULER_DOWN") == 1
+        assert all(w["code"] != "TASK_OVERDUE" for w in warnings)
+
+    def test_overdue_task_suppressed_when_its_worker_is_down(self):
+        snapshot = self._snapshot_with_tasks(
+            [
+                {
+                    "name": "schedule_engine.tasks.build_vehicle_positions",
+                    "interval_s": 15.0,
+                    "last_started_age_s": 500.0,
+                }
+            ]
+        )
+        snapshot["services"]["celery"]["workers"] = [
+            {"name": "w1", "active": 0, "queues": ["realtime_engine"]}
+        ]
+        warnings = build_warnings(snapshot)
+        assert all(
+            w["code"] not in ("TASK_OVERDUE", "SCHEDULER_DOWN") for w in warnings
+        )
+
+
+class TestPollAllFailedWarning:
+    def test_all_sensors_failed_produces_warning(self):
+        snapshot = self._make_snapshot(sensors_in_service=2, failure_count=2)
+        warnings = build_warnings(snapshot)
+        assert any(w["code"] == "POLL_ALL_FAILED" for w in warnings)
+
+    def test_partial_failure_produces_no_warning(self):
+        snapshot = self._make_snapshot(sensors_in_service=2, failure_count=1)
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "POLL_ALL_FAILED" for w in warnings)
+
+    def test_no_sensors_in_service_produces_no_warning(self):
+        snapshot = self._make_snapshot(sensors_in_service=0, failure_count=0)
+        warnings = build_warnings(snapshot)
+        assert all(w["code"] != "POLL_ALL_FAILED" for w in warnings)
+
+    @staticmethod
+    def _make_snapshot(sensors_in_service, failure_count):
+        snapshot = _base_snapshot()
+        snapshot["services"]["celery"]["workers"] = [
+            {
+                "name": "w1",
+                "active": 0,
+                "queues": ["realtime_engine", "schedule_engine"],
+            }
+        ]
+        snapshot["tasks"] = {
+            "ok": True,
+            "items": [],
+            "position_poll": {
+                "sensors_in_service": sensors_in_service,
+                "failure_count": failure_count,
+            },
+        }
+        return snapshot

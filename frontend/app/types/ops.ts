@@ -228,6 +228,47 @@ export const recentTransitionsSectionSchema = okOrError({
 export type RecentTransitionsSection = z.infer<typeof recentTransitionsSectionSchema>
 
 // ---------------------------------------------------------------------------
+// tasks
+// ---------------------------------------------------------------------------
+
+const taskStatusSchema = z.enum(['ok', 'error'])
+export type TaskStatus = z.infer<typeof taskStatusSchema>
+
+const taskItemSchema = z.object({
+  name: z.string(),
+  interval_s: z.number(),
+  last_started_age_s: z.number().nullable(),
+  last_finished_age_s: z.number().nullable(),
+  duration_ms: z.number().nullable(),
+  last_status: taskStatusSchema.nullable(),
+  last_error: z.string().nullable()
+})
+export type TaskItem = z.infer<typeof taskItemSchema>
+
+const positionPollFailureSchema = z.object({
+  sensor_id: z.string(),
+  error: z.string()
+})
+
+const positionPollSchema = z.object({
+  sensors_active: z.number(),
+  sensors_in_service: z.number(),
+  readings_received: z.number(),
+  readings_published: z.number(),
+  failure_count: z.number(),
+  failures: z.array(positionPollFailureSchema),
+  duration_ms: z.number(),
+  age_s: z.number().nullable()
+})
+export type PositionPoll = z.infer<typeof positionPollSchema>
+
+export const tasksSectionSchema = okOrError({
+  items: z.array(taskItemSchema),
+  position_poll: positionPollSchema.nullable()
+})
+export type TasksSection = z.infer<typeof tasksSectionSchema>
+
+// ---------------------------------------------------------------------------
 // top level
 // ---------------------------------------------------------------------------
 
@@ -239,7 +280,8 @@ export const opsSnapshotSchema = z.object({
   feeds: feedsSectionSchema,
   runs: runsSectionSchema,
   vehicles: vehiclesSectionSchema,
-  recent_transitions: recentTransitionsSectionSchema
+  recent_transitions: recentTransitionsSectionSchema,
+  tasks: tasksSectionSchema
 })
 export type OpsSnapshot = z.infer<typeof opsSnapshotSchema>
 

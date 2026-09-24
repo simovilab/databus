@@ -1,6 +1,8 @@
 """Celery tasks for the realtime-engine worker: lifecycle events, staleness scanning, HTTP polling."""
 
+import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
@@ -9,6 +11,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.utils.timezone import now
 
 from databus.redis_client import create_redis_client
+from ops.redis_client import POSITION_POLL_KEY
 from runs.services.lifecycle import RunLifecycleService
 
 if TYPE_CHECKING:
@@ -17,6 +20,45 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 redis_client = create_redis_client()
+
+# Failures beyond this many are still counted but not detailed in the ops
+# snapshot, to keep the Redis hash small and bounded.
+_POLL_FAILURES_CAP = 10
+
+
+def _record_ops_poll_positions(
+    *,
+    sensors_active: int,
+    sensors_in_service: int,
+    readings_received: int,
+    readings_published: int,
+    failures: list[dict[str, str]],
+    duration_ms: int,
+) -> None:
+    """Write the latest fetch_positions poll summary to `ops:poll:positions`.
+
+    `failure_count` is the true count of sensors whose fetch failed (used by
+    ops.warnings' POLL_ALL_FAILED check); `failures_json` is that same list
+    capped to `_POLL_FAILURES_CAP` entries, just for display. Read by
+    ops.collectors.tasks. Never allowed to break the poll: any Redis error
+    here is swallowed and logged.
+    """
+    try:
+        redis_client.hset(
+            POSITION_POLL_KEY,
+            mapping={
+                "sensors_active": sensors_active,
+                "sensors_in_service": sensors_in_service,
+                "readings_received": readings_received,
+                "readings_published": readings_published,
+                "failure_count": len(failures),
+                "failures_json": json.dumps(failures[:_POLL_FAILURES_CAP]),
+                "duration_ms": duration_ms,
+                "at": time.time(),
+            },
+        )
+    except Exception:  # noqa: BLE001 - ops instrumentation must never break the poll
+        logger.warning("Failed to record ops position-poll summary", exc_info=True)
 
 
 def _smembers(key: str) -> set[str]:
@@ -101,7 +143,7 @@ def scan_stale_runs() -> str:
             last_seen = datetime.fromisoformat(raw_last_seen)
             if last_seen.tzinfo is None:
                 last_seen = last_seen.replace(tzinfo=timezone.utc)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             continue
 
         staleness = (now() - last_seen).total_seconds()
@@ -164,7 +206,7 @@ def fetch_positions() -> str:
     # ``vehicle:<id>:current_run`` shape here.
     _prefix, _suffix = keys.current_run_key("\x00").split("\x00")
     in_service_vehicle_ids: set[str] = {
-        key[len(_prefix): len(key) - len(_suffix)]
+        key[len(_prefix) : len(key) - len(_suffix)]
         for key in redis_client.scan_iter(match=keys.current_run_key("*"))
     }
 
@@ -198,8 +240,11 @@ def fetch_positions() -> str:
         len(sensors_to_fetch),
     )
 
+    poll_started = time.monotonic()
     readings: list[tuple[str, dict]] = []
     failure_count = 0
+    readings_received = 0
+    failures: list[dict[str, str]] = []
     in_flight_sensor_id: object = None
     try:
         for sensor in sensors_to_fetch:
@@ -212,13 +257,17 @@ def fetch_positions() -> str:
                 # this -- it must propagate to the outer handler so the loop
                 # actually stops instead of moving on to the next sensor.
                 raise
-            except Exception:
+            except Exception as exc:
                 failure_count += 1
+                failures.append(
+                    {"sensor_id": str(in_flight_sensor_id), "error": str(exc)[:120]}
+                )
                 logger.exception(
                     "Position fetch failed for sensor %s", in_flight_sensor_id
                 )
                 continue
 
+            readings_received += len(fetched)
             for vehicle_id, payload in fetched:
                 if vehicle_id in in_service_vehicle_ids:
                     readings.append((vehicle_id, payload))
@@ -230,6 +279,14 @@ def fetch_positions() -> str:
             in_flight_sensor_id,
             len(readings),
             len(sensors_to_fetch),
+        )
+        _record_ops_poll_positions(
+            sensors_active=len(sensors),
+            sensors_in_service=len(sensors_to_fetch),
+            readings_received=readings_received,
+            readings_published=0,
+            failures=failures,
+            duration_ms=round((time.monotonic() - poll_started) * 1000),
         )
         return (
             f"fetch_positions: soft time limit exceeded while fetching "
@@ -243,6 +300,15 @@ def fetch_positions() -> str:
         except Exception:
             failure_count += 1
             logger.exception("Failed to publish fetched positions batch")
+
+    _record_ops_poll_positions(
+        sensors_active=len(sensors),
+        sensors_in_service=len(sensors_to_fetch),
+        readings_received=readings_received,
+        readings_published=len(readings),
+        failures=failures,
+        duration_ms=round((time.monotonic() - poll_started) * 1000),
+    )
 
     return (
         f"fetch_positions: polled {len(sensors)} sensors, "
@@ -267,6 +333,7 @@ def process_position_update(run_id: str, vehicle_id: str) -> None:
     computed_stop_status = None
     try:
         from runs.domain.progression.producer import produce_stop_status
+
         computed_stop_status = produce_stop_status(run_id, vehicle_id)
     except Exception:
         logger.exception(
@@ -280,7 +347,10 @@ def process_position_update(run_id: str, vehicle_id: str) -> None:
     if computed_stop_status:
         try:
             from runs.domain.detection.dispatch import detect_from_telemetry
-            detect_from_telemetry(run_id, vehicle_id, "progression", computed_stop_status)
+
+            detect_from_telemetry(
+                run_id, vehicle_id, "progression", computed_stop_status
+            )
         except Exception:
             logger.exception(
                 "progression detection failed for vehicle %s run %s",
@@ -291,6 +361,7 @@ def process_position_update(run_id: str, vehicle_id: str) -> None:
     # Step 3: compute and cache the stop-time-updates projection.
     try:
         from runs.domain.progression.stop_times import produce_stop_times
+
         produce_stop_times(run_id, vehicle_id)
     except Exception:
         logger.exception(
@@ -308,6 +379,7 @@ def process_position_update(run_id: str, vehicle_id: str) -> None:
         if raw_position:
             latest_position = position.from_redis(raw_position)
             from runs.domain.detection.dispatch import detect_from_telemetry
+
             detect_from_telemetry(run_id, vehicle_id, "position", latest_position)
     except Exception:
         logger.exception(
