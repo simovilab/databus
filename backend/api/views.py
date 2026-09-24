@@ -16,6 +16,7 @@ from django.views.decorators.clickjacking import xframe_options_exempt
 from django.utils.decorators import method_decorator
 from runs.services.exceptions import RunLifecycleError
 from runs.services.lifecycle import RunLifecycleService
+from runs.services.trip_start import resolve_trip_start
 from runs.domain.lifecycle import RunLifecycleEvents
 from runs.domain.lifecycle import RunLifecycleStates
 from operations.models import (
@@ -237,7 +238,9 @@ class CreateRunViewSet(APIView):
             # check above already returned when either lookup came back empty.
             assert vehicle is not None
             assert operator_obj is not None
-            run = Run.objects.create(**payload)
+            # start_date/start_time feed the GTFS-RT TripDescriptor; they are
+            # derived from the schedule, not accepted from the client.
+            run = Run.objects.create(**payload, **resolve_trip_start(payload["trip_id"]))
             run.vehicle.set([vehicle])
             run.operator.set([operator_obj])
             payload["run_id"] = run.id
