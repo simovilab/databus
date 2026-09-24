@@ -33,6 +33,13 @@ const links = [[{
   onSelect: () => {
     open.value = false
   }
+}, {
+  label: 'System',
+  icon: 'i-lucide-server-cog',
+  to: '/system',
+  onSelect: () => {
+    open.value = false
+  }
 }]] satisfies NavigationMenuItem[][]
 
 const groups = computed(() => [{

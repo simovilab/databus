@@ -4,6 +4,8 @@ defineProps<{
   icon: string
   ok: boolean
   lines: string[]
+  /** Outbound link to an existing tool (e.g. Flower, RabbitMQ management). Omit/empty hides it. */
+  href?: string
 }>()
 </script>
 
@@ -18,6 +20,17 @@ defineProps<{
         <UBadge :color="healthColor(ok)" variant="subtle" size="sm">
           {{ ok ? 'OK' : 'Down' }}
         </UBadge>
+        <UButton
+          v-if="href"
+          :to="href"
+          target="_blank"
+          rel="noopener"
+          variant="link"
+          color="neutral"
+          size="xs"
+          icon="i-lucide-external-link"
+          class="p-0"
+        />
       </div>
       <p v-for="line in lines" :key="line" class="text-xs text-muted truncate">
         {{ line }}

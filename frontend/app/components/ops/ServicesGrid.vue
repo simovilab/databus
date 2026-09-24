@@ -5,6 +5,8 @@ const props = defineProps<{
   section: ServicesSection
 }>()
 
+const { public: publicConfig } = useRuntimeConfig()
+
 const tiles = computed(() => {
   if (!props.section.ok) return []
   const s = props.section
@@ -28,13 +30,15 @@ const tiles = computed(() => {
       label: 'Broker',
       icon: 'i-lucide-arrow-left-right',
       ok: s.broker.ok,
-      lines: (s.broker.queues ?? []).map(q => `${q.name}: depth ${q.depth}, ${q.consumers} consumers`)
+      lines: (s.broker.queues ?? []).map(q => `${q.name}: depth ${q.depth}, ${q.consumers} consumers`),
+      href: publicConfig.rabbitmqUrl || undefined
     },
     {
       label: 'Celery',
       icon: 'i-lucide-cpu',
       ok: s.celery.ok,
-      lines: (s.celery.workers ?? []).map(w => `${w.name}: ${w.active} active`)
+      lines: (s.celery.workers ?? []).map(w => `${w.name}: ${w.active} active`),
+      href: publicConfig.flowerUrl || undefined
     },
     {
       label: 'MQTT',
@@ -56,6 +60,7 @@ const tiles = computed(() => {
       :icon="tile.icon"
       :ok="tile.ok"
       :lines="tile.lines"
+      :href="tile.href"
     />
   </div>
 </template>

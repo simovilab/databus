@@ -1,0 +1,50 @@
+<script setup lang="ts">
+const { snapshot } = useOpsSnapshot()
+</script>
+
+<template>
+  <UDashboardPanel id="system">
+    <template #header>
+      <UDashboardNavbar title="System" :ui="{ right: 'gap-3' }">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <OpsConnectionStatus />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div class="flex flex-col gap-6">
+        <OpsStaleBanner />
+
+        <OpsUnavailable v-if="!snapshot" />
+
+        <OpsSectionError
+          v-else-if="!snapshot.tasks.ok"
+          title="Tasks"
+          :error="snapshot.tasks.error"
+        />
+
+        <template v-else>
+          <section>
+            <h2 class="text-sm font-semibold text-highlighted mb-2">
+              Periodic tasks
+            </h2>
+            <div class="rounded-lg border border-default px-4">
+              <OpsTasksTable :items="snapshot.tasks.items" />
+            </div>
+          </section>
+
+          <section>
+            <h2 class="text-sm font-semibold text-highlighted mb-2">
+              Position polling
+            </h2>
+            <OpsPositionPollCard :poll="snapshot.tasks.position_poll" />
+          </section>
+        </template>
+      </div>
+    </template>
+  </UDashboardPanel>
+</template>

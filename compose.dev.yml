@@ -188,6 +188,8 @@ services:
     environment:
       - NUXT_API_BASE=http://orchestrator:8000
       - NUXT_PUBLIC_ADMIN_URL=http://localhost:${BACKEND_PORT:-8000}
+      - NUXT_PUBLIC_FLOWER_URL=http://localhost:${TASK_MONITORING_PORT:-5555}
+      - NUXT_PUBLIC_RABBITMQ_URL=http://localhost:${MESSAGE_BROKER_MANAGEMENT_PORT:-15672}
       - NUXT_PORT=3000
     env_file:
       - .env

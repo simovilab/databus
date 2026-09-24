@@ -30,7 +30,12 @@ export default defineNuxtConfig({
       // Orchestrator base URL used for browser-facing links (admin login,
       // django admin), reachable from the user's own machine — not the
       // compose-internal hostname.
-      adminUrl: 'http://localhost:8000'
+      adminUrl: 'http://localhost:8000',
+      // Browser-facing links to existing ops tools (Flower for Celery,
+      // RabbitMQ's management UI for the broker). Empty string hides the
+      // link — see ServiceTile's optional `href` prop.
+      flowerUrl: process.env.NUXT_PUBLIC_FLOWER_URL || '',
+      rabbitmqUrl: process.env.NUXT_PUBLIC_RABBITMQ_URL || ''
     }
   },
 
