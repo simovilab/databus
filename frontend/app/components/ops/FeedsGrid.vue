@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import type { FeedsSection } from '~/types/ops'
+import type { FeedsSection, GtfsRtValidation } from '~/types/ops'
 
 defineProps<{
   section: FeedsSection
 }>()
+
+function validationCount(validation: GtfsRtValidation | null, severity: 'error' | 'warn'): number {
+  if (!validation) return 0
+  return Object.values(validation)
+    .filter(issue => issue.severity === severity)
+    .reduce((sum, issue) => sum + issue.count, 0)
+}
 </script>
 
 <template>
@@ -17,6 +24,8 @@ defineProps<{
       :max-age-s="section.vehicle_positions.max_age_s"
       :last-error="section.vehicle_positions.last_error"
       :last-error-age-s="section.vehicle_positions.last_error_age_s"
+      :validation-errors="validationCount(section.vehicle_positions.validation, 'error')"
+      :validation-warnings="validationCount(section.vehicle_positions.validation, 'warn')"
     />
     <OpsFeedCard
       label="Trip Updates"
@@ -24,6 +33,8 @@ defineProps<{
       :entities="section.trip_updates.entities"
       :last-error="section.trip_updates.last_error"
       :last-error-age-s="section.trip_updates.last_error_age_s"
+      :validation-errors="validationCount(section.trip_updates.validation, 'error')"
+      :validation-warnings="validationCount(section.trip_updates.validation, 'warn')"
     />
   </div>
 </template>
