@@ -22,6 +22,10 @@ def test_current_run_key():
     assert keys.current_run_key("v42") == "vehicle:v42:current_run"
 
 
+def test_operator_current_run_key():
+    assert keys.operator_current_run_key("o7") == "operator:o7:current_run"
+
+
 def test_trip_key():
     assert keys.trip_key("r99") == "run:r99:trip"
 

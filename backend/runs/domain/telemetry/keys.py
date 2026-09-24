@@ -48,6 +48,15 @@ def current_run_key(vehicle_id: str) -> str:
     return f"vehicle:{vehicle_id}:current_run"
 
 
+def operator_current_run_key(operator_id: str) -> str:
+    """Redis string: The run_id currently assigned to this operator.
+
+    Written by lifecycle action alongside `current_run_key`; used to verify
+    operator claim consistency (e.g. by the ops snapshot).
+    """
+    return f"operator:{operator_id}:current_run"
+
+
 # ---------------------------------------------------------------------------
 # Run-keyed keys (server producers)
 # ---------------------------------------------------------------------------

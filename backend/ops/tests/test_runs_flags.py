@@ -101,7 +101,7 @@ class TestFormatRunStartTime:
 class TestComputeFlags:
     def _flags(self, **overrides):
         kwargs = dict(
-            state="In Progress",
+            state="Tracking",
             ended=False,
             state_age_s=10.0,
             stuck_threshold_s=900,
@@ -118,6 +118,19 @@ class TestComputeFlags:
     def test_stuck_when_state_age_exceeds_threshold_and_not_ended(self):
         flags = self._flags(state_age_s=1000.0, stuck_threshold_s=900)
         assert "STUCK" in flags
+
+    def test_stuck_applies_to_every_transitional_state(self):
+        for state in ("Requested", "Validated", "Initialized", "Confirmed", "Tracking"):
+            flags = self._flags(state=state, state_age_s=1000.0, stuck_threshold_s=900)
+            assert "STUCK" in flags, state
+
+    def test_stuck_does_not_apply_to_in_progress_or_no_signal(self):
+        # A trip is normally In Progress for its whole duration; its health
+        # is covered by SILENT_VEHICLE (ping age), not the state-age STUCK
+        # threshold, which would false-positive on every healthy long trip.
+        for state in ("In Progress", "No Signal"):
+            flags = self._flags(state=state, state_age_s=1000.0, stuck_threshold_s=900)
+            assert "STUCK" not in flags, state
 
     def test_not_stuck_when_ended(self):
         flags = self._flags(ended=True, state_age_s=1000.0, stuck_threshold_s=900)
@@ -157,8 +170,19 @@ class TestComputeFlags:
         )
         assert "SILENT_VEHICLE" not in flags
 
-    def test_claim_mismatch_is_never_produced(self):
-        # No current_run claim keys exist in this codebase (see ops app
-        # report); compute_flags must never invent a CLAIM_MISMATCH.
-        flags = self._flags()
+    def test_claim_mismatch_when_vehicle_claim_not_ok(self):
+        flags = self._flags(vehicle_claim_ok=False, operator_claim_ok=True)
+        assert "CLAIM_MISMATCH" in flags
+
+    def test_claim_mismatch_when_operator_claim_not_ok(self):
+        flags = self._flags(vehicle_claim_ok=True, operator_claim_ok=False)
+        assert "CLAIM_MISMATCH" in flags
+
+    def test_no_claim_mismatch_when_both_claims_ok(self):
+        flags = self._flags(vehicle_claim_ok=True, operator_claim_ok=True)
+        assert "CLAIM_MISMATCH" not in flags
+
+    def test_no_claim_mismatch_when_claims_not_applicable(self):
+        # None means "not applicable" (run not in a claim-holding state).
+        flags = self._flags(vehicle_claim_ok=None, operator_claim_ok=None)
         assert "CLAIM_MISMATCH" not in flags

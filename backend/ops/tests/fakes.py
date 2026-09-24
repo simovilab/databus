@@ -16,6 +16,9 @@ class FakeRedis:
     def set(self, key, value):
         self._strings[key] = str(value)
 
+    def mget(self, keys):
+        return [self._strings.get(key) for key in keys]
+
     # -- hashes ------------------------------------------------------------
     def hgetall(self, key):
         return dict(self._hashes.get(key, {}))

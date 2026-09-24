@@ -35,6 +35,32 @@ TELEMETRY_ACTIVE_STATES = {
     RunLifecycleStates.NO_SIGNAL.value,
 }
 
+# Transitional (pre-service) states: a run isn't expected to sit in one of
+# these for long. Used by the STUCK flag. In Progress and No Signal are
+# excluded — a trip is normally In Progress for its whole duration, and
+# telemetry health there is already covered by SILENT_VEHICLE.
+STUCK_APPLICABLE_STATES = {
+    RunLifecycleStates.REQUESTED.value,
+    RunLifecycleStates.VALIDATED.value,
+    RunLifecycleStates.INITIALIZED.value,
+    RunLifecycleStates.CONFIRMED.value,
+    RunLifecycleStates.TRACKING.value,
+}
+
+# States in which RunLifecycleActions.update_system_state has claimed
+# vehicle:{id}:current_run / operator:{id}:current_run (written on
+# VALIDATED -> INITIALIZED, released by release_resources on any transition
+# out to a terminal state). Used by the CLAIM_MISMATCH flag: outside these
+# states the claim keys aren't expected to point at this run, so the check
+# is not applicable.
+CLAIM_HOLDING_STATES = {
+    RunLifecycleStates.INITIALIZED.value,
+    RunLifecycleStates.CONFIRMED.value,
+    RunLifecycleStates.TRACKING.value,
+    RunLifecycleStates.IN_PROGRESS.value,
+    RunLifecycleStates.NO_SIGNAL.value,
+}
+
 
 def is_ended(state: str | None) -> bool:
     """Return whether `state` is one of the run lifecycle's terminal states."""
@@ -100,16 +126,22 @@ def compute_flags(
     vehicle_ping_age_s: float | None,
     vehicle_ping_missing: bool,
     vehicle_position_max_age_s: int,
+    vehicle_claim_ok: bool | None = None,
+    operator_claim_ok: bool | None = None,
 ) -> list[str]:
     """Pure flag computation for one run, given pre-fetched telemetry facts.
 
-    CLAIM_MISMATCH is intentionally never produced here: this codebase has
-    no `vehicle:{id}:current_run` / `operator:{id}:current_run` Redis keys
-    to check against (see ops app report). Once those claim keys exist,
-    add the check here.
+    `vehicle_claim_ok` / `operator_claim_ok` are None when the run isn't in a
+    claim-holding state (see CLAIM_HOLDING_STATES) — "not applicable", never
+    treated as a mismatch.
     """
     flags: list[str] = []
-    if not ended and state_age_s is not None and state_age_s > stuck_threshold_s:
+    if (
+        not ended
+        and state in STUCK_APPLICABLE_STATES
+        and state_age_s is not None
+        and state_age_s > stuck_threshold_s
+    ):
         flags.append("STUCK")
     if state in TELEMETRY_ACTIVE_STATES:
         if vehicle_ping_missing or (
@@ -117,7 +149,21 @@ def compute_flags(
             and vehicle_ping_age_s > vehicle_position_max_age_s
         ):
             flags.append("SILENT_VEHICLE")
+    if vehicle_claim_ok is False or operator_claim_ok is False:
+        flags.append("CLAIM_MISMATCH")
     return flags
+
+
+def compute_claim_ok(
+    current_run_by_id: dict[str, str | None], ids: list, run_id_str: str
+) -> bool:
+    """Whether every id's `current_run` claim key points back at this run.
+
+    Vacantly true when `ids` is empty (nothing to mismatch). `ids` are
+    vehicle or operator ids; `current_run_by_id` maps their str id to the
+    value read from their `current_run` Redis key (None if absent).
+    """
+    return all(current_run_by_id.get(str(i)) == run_id_str for i in ids)
 
 
 def _run_to_item(
@@ -130,6 +176,8 @@ def _run_to_item(
     vehicle_ping_missing: bool,
     vehicle_position_max_age_s: int,
     redis_in_set: str | None,
+    vehicle_claim_ok: bool | None,
+    operator_claim_ok: bool | None,
 ) -> dict[str, Any]:
     ended = is_ended(run.run_lifecycle_state)
     state_age_s = compute_state_age_s(
@@ -143,6 +191,8 @@ def _run_to_item(
         vehicle_ping_age_s=vehicle_ping_age_s,
         vehicle_ping_missing=vehicle_ping_missing,
         vehicle_position_max_age_s=vehicle_position_max_age_s,
+        vehicle_claim_ok=vehicle_claim_ok,
+        operator_claim_ok=operator_claim_ok,
     )
     return {
         "id": str(run.id),
@@ -162,15 +212,12 @@ def _run_to_item(
         "operator_ids": [o.id for o in run.operator.all()],
         "redis": {
             "in_set": redis_in_set,
-            # No `vehicle:{id}:current_run` / `operator:{id}:current_run`
-            # claim keys exist anywhere in this codebase yet (see ops app
-            # report), so this can't be faithfully computed. The contract
-            # requires a plain bool (not null) here, so this defaults to
-            # True ("assumed fine, unimplemented") rather than guessing a
-            # mismatch. CLAIM_MISMATCH is never produced as a result (see
-            # compute_flags) until those claim keys exist.
-            "vehicle_claim_ok": True,
-            "operator_claim_ok": True,
+            # None ("not applicable") when the run isn't in a
+            # claim-holding state (see CLAIM_HOLDING_STATES); otherwise
+            # whether every one of the run's vehicles/operators has its
+            # `current_run` claim key pointing back at this run.
+            "vehicle_claim_ok": vehicle_claim_ok,
+            "operator_claim_ok": operator_claim_ok,
         },
         "flags": flags,
     }
@@ -220,6 +267,38 @@ def collect_runs(redis_client) -> dict[str, Any]:
         items = []
         counts_by_state = {s.value: 0 for s in RunLifecycleStates}
         included_runs = active_runs + recently_ended
+
+        # Batch the claim-key reads: one mget for every vehicle and one for
+        # every operator across all included runs, instead of a round-trip
+        # per run.
+        all_vehicle_ids: set[str] = set()
+        all_operator_ids: set[str] = set()
+        for run in included_runs:
+            all_vehicle_ids.update(str(v.id) for v in run.vehicle.all())
+            all_operator_ids.update(str(o.id) for o in run.operator.all())
+
+        vehicle_current_run: dict[str, str | None] = {}
+        if all_vehicle_ids:
+            vehicle_id_list = sorted(all_vehicle_ids)
+            try:
+                values = redis_client.mget(
+                    [keys.current_run_key(vid) for vid in vehicle_id_list]
+                )
+            except Exception:  # noqa: BLE001
+                values = [None] * len(vehicle_id_list)
+            vehicle_current_run = dict(zip(vehicle_id_list, values, strict=True))
+
+        operator_current_run: dict[str, str | None] = {}
+        if all_operator_ids:
+            operator_id_list = sorted(all_operator_ids)
+            try:
+                values = redis_client.mget(
+                    [keys.operator_current_run_key(oid) for oid in operator_id_list]
+                )
+            except Exception:  # noqa: BLE001
+                values = [None] * len(operator_id_list)
+            operator_current_run = dict(zip(operator_id_list, values, strict=True))
+
         for run in included_runs:
             latest_transition_at = getattr(run, "latest_transition_at", None)
             if latest_transition_at is None and run.last_event_at is None:
@@ -253,6 +332,21 @@ def collect_runs(redis_client) -> dict[str, Any]:
                         max(now.timestamp() - float(timestamp), 0.0), 1
                     )
 
+            if run.run_lifecycle_state in CLAIM_HOLDING_STATES:
+                vehicle_claim_ok = compute_claim_ok(
+                    vehicle_current_run,
+                    [v.id for v in run.vehicle.all()],
+                    run_id_str,
+                )
+                operator_claim_ok = compute_claim_ok(
+                    operator_current_run,
+                    [o.id for o in run.operator.all()],
+                    run_id_str,
+                )
+            else:
+                vehicle_claim_ok = None
+                operator_claim_ok = None
+
             item = _run_to_item(
                 run,
                 now=now,
@@ -262,6 +356,8 @@ def collect_runs(redis_client) -> dict[str, Any]:
                 vehicle_ping_missing=vehicle_ping_missing,
                 vehicle_position_max_age_s=vehicle_position_max_age_s,
                 redis_in_set=redis_in_set,
+                vehicle_claim_ok=vehicle_claim_ok,
+                operator_claim_ok=operator_claim_ok,
             )
             items.append(item)
             counts_by_state[run.run_lifecycle_state] = (
