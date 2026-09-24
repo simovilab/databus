@@ -199,7 +199,7 @@ class TestGtfsRtValidationWarnings:
             "TRIP_START_MISSING": {
                 "count": 5,
                 "severity": "warn",
-                "rule": "E006",
+                "rule": None,
                 "examples": ["v1"],
             }
         }

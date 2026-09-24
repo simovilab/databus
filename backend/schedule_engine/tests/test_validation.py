@@ -194,7 +194,7 @@ class TestCheckVehiclePositionEntity:
             entity, SCHEDULE_IDS, header_timestamp=NOW, now=NOW, max_age_s=120
         )
         found = [i for i in issues if i.code == "TRIP_START_MISSING"]
-        assert found and found[0].severity == "warn" and found[0].rule == "E006"
+        assert found and found[0].severity == "warn" and found[0].rule is None
 
     def test_timestamp_in_future(self):
         entity = self._entity(timestamp=NOW + 120)

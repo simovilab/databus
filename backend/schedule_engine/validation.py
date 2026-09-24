@@ -174,14 +174,16 @@ def _check_trip_descriptor(
     if route_id and schedule_ids.route_ids and route_id not in schedule_ids.route_ids:
         issues.append(Issue("ROUTE_ID_UNKNOWN", "error", "E004", entity_id))
 
-    # Frequency-based (exact_times=0) trips must carry start_date/start_time;
-    # databus's runs never populate frequencies.txt trips, so treat every
-    # non-UNSCHEDULED trip descriptor the same way (seen live: runs have
-    # neither field set at all).
+    # start_date/start_time are recommended by the GTFS-RT spec for scheduled
+    # trips, but this is a databus-specific check, not a MobilityData validator
+    # rule: E006 only applies to frequency-based (exact_times=0) trips, and
+    # this feed has no frequencies.txt at all. databus's runs never populate
+    # these fields (seen live: neither field set at all), so we flag every
+    # non-UNSCHEDULED trip descriptor.
     if trip.get("schedule_relationship") != "UNSCHEDULED" and (
         not trip.get("start_date") or not trip.get("start_time")
     ):
-        issues.append(Issue("TRIP_START_MISSING", "warn", "E006", entity_id))
+        issues.append(Issue("TRIP_START_MISSING", "warn", None, entity_id))
 
     return issues
 

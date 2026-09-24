@@ -128,7 +128,7 @@ function buildValidation(entities: number, exampleIds: string[]) {
     TRIP_START_MISSING: {
       count: entities,
       severity: 'warn' as const,
-      rule: 'E006',
+      rule: null,
       examples: exampleIds.slice(0, 3)
     },
     ...(errorWindow
