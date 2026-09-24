@@ -5,6 +5,7 @@ plain values / pre-fetched facts, so they're exercised directly without
 touching Postgres or Redis.
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 from ops.collectors.runs import (
@@ -12,6 +13,7 @@ from ops.collectors.runs import (
     compute_state_age_s,
     format_run_start_time,
     is_ended,
+    uuid7_created_at,
 )
 
 _NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=dt_timezone.utc)
@@ -25,6 +27,24 @@ class TestIsEnded:
     def test_non_terminal_states_are_not_ended(self):
         for state in ("Requested", "Tracking", "In Progress", "No Signal", None):
             assert is_ended(state) is False
+
+
+class TestUuid7CreatedAt:
+    def test_extracts_creation_time_from_uuid7(self):
+        created = datetime(2026, 1, 1, 11, 0, 0, tzinfo=dt_timezone.utc)
+        run_id = uuid.uuid7()
+        # uuid7() stamps "now"; instead build one with a known timestamp the
+        # same way uuid.uuid7 does: top 48 bits are unix_ts_ms.
+        ms = int(created.timestamp() * 1000)
+        run_id = uuid.UUID(int=(ms << 80) | (run_id.int & ((1 << 80) - 1)))
+        result = uuid7_created_at(run_id)
+        assert result == created
+
+    def test_returns_none_for_non_uuid7(self):
+        assert uuid7_created_at(uuid.uuid4()) is None
+
+    def test_returns_none_for_non_uuid(self):
+        assert uuid7_created_at(None) is None
 
 
 class TestComputeStateAgeS:
@@ -44,8 +64,23 @@ class TestComputeStateAgeS:
         age = compute_state_age_s(last_event_at, latest_transition_at, _NOW)
         assert age == 10.0
 
-    def test_returns_none_when_neither_exists(self):
+    def test_returns_none_when_neither_exists_and_no_run_id(self):
         assert compute_state_age_s(None, None, _NOW) is None
+
+    def test_falls_back_to_uuid7_creation_time_when_never_processed(self):
+        created = _NOW - timedelta(seconds=5400)
+        ms = int(created.timestamp() * 1000)
+        run_id = uuid.UUID(int=(ms << 80) | (uuid.uuid7().int & ((1 << 80) - 1)))
+        age = compute_state_age_s(None, None, _NOW, run_id=run_id)
+        assert age == 5400.0
+
+    def test_ignores_uuid7_fallback_when_last_event_at_present(self):
+        created = _NOW - timedelta(seconds=5400)
+        ms = int(created.timestamp() * 1000)
+        run_id = uuid.UUID(int=(ms << 80) | (uuid.uuid7().int & ((1 << 80) - 1)))
+        last_event_at = _NOW - timedelta(seconds=30)
+        age = compute_state_age_s(last_event_at, None, _NOW, run_id=run_id)
+        assert age == 30.0
 
 
 class TestFormatRunStartTime:

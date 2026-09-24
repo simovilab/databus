@@ -6,7 +6,8 @@ Redis calls so they can be unit tested without a database. Only
 """
 
 import logging
-from datetime import datetime, timedelta
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -36,21 +37,38 @@ TELEMETRY_ACTIVE_STATES = {
 
 
 def is_ended(state: str | None) -> bool:
+    """Return whether `state` is one of the run lifecycle's terminal states."""
     return state in TERMINAL_STATES
+
+
+def uuid7_created_at(value: uuid.UUID | None) -> datetime | None:
+    """Extract the creation timestamp encoded in a UUIDv7's leading 48 bits.
+
+    Run ids are UUIDv7 (`runs/models.py`, `default=uuid.uuid7`), which embeds
+    a millisecond-resolution Unix timestamp in its top 48 bits. Returns None
+    if `value` isn't a version-7 UUID.
+    """
+    if not isinstance(value, uuid.UUID) or value.version != 7:
+        return None
+    unix_ts_ms = value.int >> 80
+    return datetime.fromtimestamp(unix_ts_ms / 1000, tz=UTC)
 
 
 def compute_state_age_s(
     last_event_at: datetime | None,
     latest_transition_at: datetime | None,
     now: datetime,
+    run_id: uuid.UUID | None = None,
 ) -> float | None:
     """Age (seconds) of a run's current state.
 
     Prefers Run.last_event_at; falls back to the latest
-    RunLifecycleTransition.timestamp for the run; returns None if neither
-    exists.
+    RunLifecycleTransition.timestamp for the run; falls back further to the
+    run's own creation time decoded from its UUIDv7 `run_id` (for runs that
+    have never been processed: no event and no transition yet); returns None
+    if none of those are available.
     """
-    reference = last_event_at or latest_transition_at
+    reference = last_event_at or latest_transition_at or uuid7_created_at(run_id)
     if reference is None:
         return None
     return round((now - reference).total_seconds(), 1)
@@ -114,7 +132,9 @@ def _run_to_item(
     redis_in_set: str | None,
 ) -> dict[str, Any]:
     ended = is_ended(run.run_lifecycle_state)
-    state_age_s = compute_state_age_s(run.last_event_at, latest_transition_at, now)
+    state_age_s = compute_state_age_s(
+        run.last_event_at, latest_transition_at, now, run_id=run.id
+    )
     flags = compute_flags(
         state=run.run_lifecycle_state,
         ended=ended,
@@ -127,8 +147,8 @@ def _run_to_item(
     return {
         "id": str(run.id),
         "state": run.run_lifecycle_state,
-        # None when neither Run.last_event_at nor any
-        # RunLifecycleTransition exists for this run; the frontend contract
+        # None only if the run has no last_event_at, no transition, and an
+        # undecodable id (see compute_state_age_s); the frontend contract
         # (frontend/app/types/ops.ts runItemSchema) allows this as
         # .nullable(). compute_flags() never fires STUCK when this is None.
         "state_age_s": state_age_s,
@@ -157,6 +177,7 @@ def _run_to_item(
 
 
 def collect_runs(redis_client) -> dict[str, Any]:
+    """Assemble the ops.snapshot `runs` section from Postgres and Redis."""
     try:
         from runs.models import Run, RunLifecycleTransition
 
@@ -165,7 +186,9 @@ def collect_runs(redis_client) -> dict[str, Any]:
         recently_ended_window_s = settings.OPS_RECENTLY_ENDED_WINDOW_S
         vehicle_position_max_age_s = settings.VEHICLE_POSITION_MAX_AGE_SECONDS
 
-        non_terminal = [s.value for s in RunLifecycleStates if s.value not in TERMINAL_STATES]
+        non_terminal = [
+            s.value for s in RunLifecycleStates if s.value not in TERMINAL_STATES
+        ]
 
         active_runs = list(
             Run.objects.filter(run_lifecycle_state__in=non_terminal).prefetch_related(
