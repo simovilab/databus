@@ -20,6 +20,7 @@ RECENT_TRANSITIONS_LIMIT = 50
 
 
 def guard_rejection_bucket_key(moment) -> str:
+    """Redis key for the per-minute guard-rejection hash bucket covering `moment`."""
     return f"ops:guard_rejections:{moment.strftime('%Y%m%d%H%M')}"
 
 
@@ -44,6 +45,8 @@ def sum_guard_rejections(redis_client, now=None) -> dict[str, int]:
 
 
 def collect_transitions(redis_client) -> dict[str, Any]:
+    """Build ops.snapshot's `recent_transitions` section: last 15 minutes of
+    RunLifecycleTransition rows plus guard-rejection counts."""
     try:
         from runs.models import RunLifecycleTransition
 

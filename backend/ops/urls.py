@@ -1,3 +1,5 @@
+"""URL routes for the ops app."""
+
 from django.urls import path
 
 from ops.views import SnapshotView

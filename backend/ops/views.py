@@ -1,3 +1,5 @@
+"""API views for the ops app."""
+
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,4 +19,5 @@ class SnapshotView(APIView):
     permission_classes = [IsStaffOrDebug]
 
     def get(self, request):
+        """Return the cached ops snapshot (see ops.snapshot.get_cached_snapshot)."""
         return Response(get_cached_snapshot())

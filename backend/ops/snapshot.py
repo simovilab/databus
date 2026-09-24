@@ -23,6 +23,7 @@ POLL_INTERVAL_S = 3
 
 
 def build_snapshot() -> dict[str, Any]:
+    """Collect every ops.snapshot section fresh (no cache) and attach warnings."""
     redis_client = get_redis()
 
     services = collect_services()
@@ -48,6 +49,7 @@ def build_snapshot() -> dict[str, Any]:
 
 
 def get_cached_snapshot() -> dict[str, Any]:
+    """Return the cached snapshot, building and caching a fresh one on a miss."""
     cached = cache.get(CACHE_KEY)
     if cached is not None:
         return cached
