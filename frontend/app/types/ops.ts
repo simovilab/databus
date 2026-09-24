@@ -136,8 +136,10 @@ export type FeedsSection = z.infer<typeof feedsSectionSchema>
 
 const runRedisSchema = z.object({
   in_set: z.string().nullable(),
-  vehicle_claim_ok: z.boolean(),
-  operator_claim_ok: z.boolean()
+  // null ("not applicable") when the run isn't in a claim-holding lifecycle
+  // state (Initialized/Confirmed/Tracking/In Progress/No Signal).
+  vehicle_claim_ok: z.boolean().nullable(),
+  operator_claim_ok: z.boolean().nullable()
 })
 
 const runItemSchema = z.object({

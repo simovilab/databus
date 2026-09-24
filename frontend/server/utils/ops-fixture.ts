@@ -127,6 +127,7 @@ function buildRuns() {
       start_time: '08:15:00',
       vehicle_ids: ['V-12'],
       operator_ids: ['OP-4'],
+      // In Progress is a claim-holding state.
       redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
       flags: []
     },
@@ -159,6 +160,7 @@ function buildRuns() {
       start_time: '14:00:00',
       vehicle_ids: ['V-41'],
       operator_ids: ['OP-15'],
+      // Tracking is a claim-holding state.
       redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
       flags: ['SILENT_VEHICLE']
     },
@@ -174,6 +176,7 @@ function buildRuns() {
       start_time: '09:05:00',
       vehicle_ids: ['V-19'],
       operator_ids: ['OP-2'],
+      // No Signal is a claim-holding state.
       redis: { in_set: 'active_runs', vehicle_claim_ok: true, operator_claim_ok: true },
       flags: []
     },
@@ -189,7 +192,8 @@ function buildRuns() {
       start_time: '07:00:00',
       vehicle_ids: ['V-12'],
       operator_ids: ['OP-4'],
-      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      // Completed: claims released, not a claim-holding state.
+      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
       flags: []
     },
     {
@@ -204,7 +208,8 @@ function buildRuns() {
       start_time: '06:45:00',
       vehicle_ids: [],
       operator_ids: [],
-      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      // Cancelled: claims released, not a claim-holding state.
+      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
       flags: []
     },
     {
@@ -221,7 +226,8 @@ function buildRuns() {
       start_time: null,
       vehicle_ids: [],
       operator_ids: [],
-      redis: { in_set: null, vehicle_claim_ok: true, operator_claim_ok: true },
+      // Requested: claim not written until Validated -> Initialized.
+      redis: { in_set: null, vehicle_claim_ok: null, operator_claim_ok: null },
       flags: []
     }
   ]
