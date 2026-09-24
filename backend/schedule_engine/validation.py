@@ -177,9 +177,9 @@ def _check_trip_descriptor(
     # start_date/start_time are recommended by the GTFS-RT spec for scheduled
     # trips, but this is a databus-specific check, not a MobilityData validator
     # rule: E006 only applies to frequency-based (exact_times=0) trips, and
-    # this feed has no frequencies.txt at all. databus's runs never populate
-    # these fields (seen live: neither field set at all), so we flag every
-    # non-UNSCHEDULED trip descriptor.
+    # this feed has no frequencies.txt at all. create-run derives both fields
+    # (runs.services.trip_start), so this now only fires for runs created
+    # before that, or trips with no stop times in the current feed.
     if trip.get("schedule_relationship") != "UNSCHEDULED" and (
         not trip.get("start_date") or not trip.get("start_time")
     ):
