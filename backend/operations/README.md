@@ -46,4 +46,4 @@ behavior lives in `realtime_engine`'s `fetch_positions` tests. `make test` runs 
 
 ## Docs
 
-- [Django Models](../../docs/content/data-model/django-models.md)
+- [Django Models](../../docs/content/4.interfaces/6.django-models.md)

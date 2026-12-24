@@ -71,6 +71,5 @@ connection caching. `make test` runs the full suite.
 
 ## See also
 
-`docs/content/interfaces/amqp-events.md` documents this publisher's exchange, routing-key
-namespace, envelope schema, and error policy in more detail, including a sequence diagram of the
-publish path.
+`docs/content/4.interfaces/3.amqp-events.md` documents this publisher's exchange, routing-key
+namespace, envelope schema, and error policy in more detail.

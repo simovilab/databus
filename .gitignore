@@ -3,8 +3,12 @@ node_modules/
 .nuxt/
 .pnpm-store/
 
-# Zensical documentation
-site/
+# Documentation site (docs/)
+docs/.nuxt/
+docs/.output/
+docs/.data/
+docs/dist
+docs/media/.cache/
 
 # GTFS package clones created by the backend entrypoint
 gtfs-io/
@@ -22,9 +26,6 @@ backend/feed/files/*.zip
 backend/feed/files/*.pb
 backend/feed/files/*.json
 gtfs/
-
-# Zensical
-site/
 
 # Ubuntu server
 restart_services.sh

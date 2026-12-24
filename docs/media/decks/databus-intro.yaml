@@ -1,0 +1,74 @@
+# What: slide deck (HTML and PDF) that introduces Databús to a new student or an agency.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media databus-intro
+# Sources: the pages under docs/content/, checked against backend/ and compose files
+id: databus-intro
+title: An introduction to Databús
+slides:
+  - type: title
+    title: Databús
+    subtitle: Live transit feeds from vehicle positions
+    notes: Databús is developed by the SIMOVI Lab at the University of Costa Rica. It is still under active development, version {{version}}.
+  - type: compare
+    title: A rider's question
+    left: {title: A timetable, points: [Says when a bus should come, Is fixed in advance]}
+    right: {title: A live feed, points: [Says where the bus is now, Changes as the bus moves]}
+    notes: Ask the audience how they find out whether a bus is coming. Trip planners can show live data only if someone publishes it.
+  - type: points
+    title: What Databús does
+    points:
+      - Takes positions from vehicles
+      - Follows each trip from start to end
+      - Publishes GTFS Schedule and GTFS Realtime feeds
+    notes: GTFS is the common format for transit data. Schedule is the timetable. Realtime is what is happening now.
+  - type: diagram
+    id: system
+    title: The system, one piece at a time
+    notes: Follow the green line first, from the vehicle to the apps. The dispatcher and the API come last. They manage runs and do not sit on the position's path.
+  - type: diagram
+    id: position
+    title: The journey of one position
+    notes: The position goes over MQTT. The realtime engine checks it, saves it and places it on the route. Separately, every {{feed_seconds}} seconds, the schedule engine reads the live state and writes the feed files.
+  - type: points
+    title: What happens to a position
+    points:
+      - It is matched to the trip's route shape
+      - "The stop status is set: in transit, incoming or stopped"
+      - "Arrivals are predicted for the next {{eta_stops}} stops, if a model is installed"
+    notes: A vehicle is stopped within {{stop_radius}} of a stop when it is not moving, and incoming within {{incoming_radius}}. The number of stops is a default that can be changed. With no model, the feed carries no predicted times.
+  - type: diagram
+    id: lifecycle
+    steps: [1, 2, 3, 4]
+    title: A run is prepared
+    notes: A run is one vehicle and one operator serving one trip. A dispatcher or app creates it, Databús validates and initializes it, and the operator confirms.
+  - type: diagram
+    id: lifecycle
+    steps: [5, 6, 7]
+    title: Then the signals move it
+    notes: These changes are detected from telemetry. The first message gives Tracking, speed above {{moving_speed}} gives In Progress, and a stop at the last stop gives Completed.
+  - type: timeline
+    title: When a bus goes silent
+    items:
+      - {when: 0 s, label: Last message}
+      - {when: "{{lost_after}}", label: No Signal, note: A new message brings it back}
+      - {when: "{{expire_after}}", label: Cancelled, note: The bus and trip are free}
+    notes: Databús scans for silent runs every {{scan_every}}, so a change can come that much later. A run can also be interrupted, short turned or cancelled by command.
+  - type: compare
+    title: The realtime feeds
+    left: {title: VehiclePositions, points: [Where each vehicle is, Its stop status, Occupancy when reported]}
+    right: {title: TripUpdates, points: [The trip and vehicle, Predicted arrival and departure, Empty without a prediction]}
+    notes: Both are rebuilt every {{feed_seconds}} seconds, as protobuf and as JSON for debugging. The GTFS Schedule file is rebuilt daily. There is no ServiceAlerts feed yet.
+  - type: code
+    title: Run it on your machine
+    lang: sh
+    code: |
+      git clone https://github.com/simovilab/databus.git
+      cd databus
+      cp .env.example .env   # set SECRET_KEY
+      ./scripts/dev.sh
+    notes: You need Git, curl and Docker with Compose v2. Then open the feeds at localhost port 8000, path /feed/.
+  - type: end
+    title: Read more
+    subtitle: System overview, run lifecycle, feeds and local development
+    link: databus.simovilab.org
+    notes: The source code is at github.com/simovilab/databus.

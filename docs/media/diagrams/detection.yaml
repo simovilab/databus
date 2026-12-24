@@ -1,0 +1,32 @@
+# What: what turns telemetry, and silence, into lifecycle events.
+# Used in: runs/detection.md.
+# Rebuild: node <kit>/bin/media.mjs build docs/media detection
+# Sources: backend/runs/domain/detection/ (registry.py, thresholds.py),
+#   backend/databus/celery.py: scan_stale_runs
+id: detection
+title: What detection sees
+alt: "Telemetry moves a run from Confirmed to Tracking, In Progress and Completed, and from No Signal back to In Progress. A scan every {{scan_every}} marks a run silent for {{lost_after}} as No Signal and cancels it after {{expire_after}}."
+layout: panels
+columns: 2
+note: "The scan runs every {{scan_every}}, so a silent run can be flagged up to that much later."
+panels:
+  - id: message
+    title: A message arrives
+    text: One message fires at most one event.
+    graphic:
+      kind: table
+      head: [Run is, The message, Then]
+      rows:
+        - [Confirmed, any, Tracking]
+        - [Tracking, "faster than {{moving_speed}}", In Progress]
+        - [In Progress, stopped at the end, Completed]
+        - [No Signal, any, In Progress]
+  - id: silence
+    title: The bus goes silent
+    text: Time since the last message of a run that is In Progress.
+    graphic:
+      kind: timeline
+      items:
+        - {at: 0 s, label: Last message, note: still In Progress}
+        - {at: 60 s, label: No Signal, note: a message brings it back, tone: amber}
+        - {at: 600 s, label: Cancelled, note: tracking expired, tone: amber}

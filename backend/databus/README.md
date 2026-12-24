@@ -74,5 +74,5 @@ suite. `make test` runs the full suite.
 
 ## Docs
 
-- [Celery workers, queues & beat](../../docs/content/operations/celery.md)
-- [Configuration & environment variables](../../docs/content/operations/configuration.md)
+- [Services, queues and periodic tasks](../../docs/content/2.architecture/1.overview.md)
+- [Configuration & environment variables](../../docs/content/4.interfaces/7.configuration.md)

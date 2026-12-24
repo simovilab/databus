@@ -1,0 +1,78 @@
+# What: video, the whole system in about 90 seconds, starting with a rider.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media databus-in-90-seconds
+# Sources: the pages under docs/content/, checked against backend/
+id: databus-in-90-seconds
+title: Databús in 90 seconds
+voice: none
+scenes:
+  - type: statement
+    text: Is my bus coming?
+    say: You are waiting at the stop. Is your bus coming, or did you miss it?
+    seconds: 6
+  - type: compare
+    title: Two kinds of answer
+    left: {title: A timetable, points: [When the bus should come]}
+    right: {title: A live feed, points: [Where the bus is now]}
+    say: A timetable says when a bus should come. A live feed says where it is now.
+    seconds: 8
+  - type: title
+    title: Databús
+    subtitle: Live transit feeds from vehicle positions
+    say: Databús makes those live feeds for a transit agency.
+    seconds: 5
+  - type: points
+    title: First, a run
+    points: [One vehicle, One operator, One trip]
+    say: It begins with a run. One vehicle and one operator, serving one trip.
+    seconds: 7
+  - type: diagram
+    id: system
+    title: The bus reports
+    steps: [1]
+    say: The bus sends its position. A message broker passes it to the realtime engine.
+    seconds: 8
+  - type: points
+    title: The message is checked
+    points: [Is this vehicle on a run?, Is the message valid?, Then save it in live memory]
+    say: The engine checks the message, and keeps the latest position in live memory.
+    seconds: 8
+  - type: timeline
+    title: What the engine works out
+    items:
+      - {when: "1", label: Place on route}
+      - {when: "2", label: Stop status}
+      - {when: "3", label: Arrival times, note: If a model is installed}
+    say: It finds the bus on its route and its next stop. With a trained model, it also predicts arrivals.
+    seconds: 9
+  - type: diagram
+    id: system
+    title: The feeds are written
+    steps: [2, 3]
+    say: Another worker, the schedule engine, turns that live state into feed files.
+    seconds: 7
+  - type: number
+    title: A new feed
+    figures:
+      - {value: "{{feed_seconds}} s", label: between one feed build and the next}
+    source: backend/databus/celery.py
+    say: It writes the live feeds again every {{feed_seconds}} seconds.
+    seconds: 6
+  - type: diagram
+    id: system
+    title: To the rider
+    steps: [4]
+    say: Trip planners and apps read the feeds. Now your phone can show where the bus is.
+    seconds: 8
+  - type: diagram
+    id: system
+    title: For the agency
+    steps: [5]
+    say: Dispatchers manage runs through the API. A database keeps the record.
+    seconds: 7
+  - type: end
+    title: Databús
+    subtitle: Under active development at SIMOVI Lab
+    link: databus.simovilab.org
+    say: Read more at databus dot simovilab dot org.
+    seconds: 6

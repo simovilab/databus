@@ -68,5 +68,5 @@ docker compose -f compose.dev.yml run --rm orchestrator uv run pytest api/ -q
 
 ## Docs
 
-- [REST API](../../docs/content/interfaces/rest-api.md)
-- [Run lifecycle states](../../docs/content/runs/lifecycle-states.md)
+- [REST API](../../docs/content/4.interfaces/1.rest-api.md)
+- [Run lifecycle states](../../docs/content/3.runs/1.lifecycle-states.md)

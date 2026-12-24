@@ -292,7 +292,7 @@ services:
   docs:
     image: nginx:alpine
     volumes:
-      - ./docs/site:/usr/share/nginx/html:ro
+      - ./docs/.output/public:/usr/share/nginx/html:ro
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

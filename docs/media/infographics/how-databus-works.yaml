@@ -1,0 +1,28 @@
+# What: one-page infographic, one position's journey from bus to trip planner.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media how-databus-works
+# Sources: backend/realtime_engine/, backend/runs/domain/progression/, backend/schedule_engine/, backend/feed/urls.py
+id: how-databus-works
+title: How Databús works
+subtitle: One position, from the bus to the trip planner
+alt: A bus sends its position over MQTT, Databús matches it to the route, predicts arrivals when a model is installed, and publishes GTFS Realtime feeds that trip planners read.
+blocks:
+  - {type: diagram, id: system}
+  - type: steps
+    title: The journey of one position
+    items:
+      - {title: The bus reports, text: "A device on board sends latitude, longitude and speed over MQTT."}
+      - {title: Databús checks it, text: "The vehicle needs an active run, and the message must be valid."}
+      - {title: The live state changes, text: "The position is saved in Redis, with the time it arrived."}
+      - {title: The bus is placed on its route, text: "The point is matched to the trip's shape. Within {{stop_radius}} of a stop and not moving, the bus is stopped there."}
+      - {title: Arrivals are predicted, text: "For the next {{eta_stops}} stops by default, when a trained model is installed. Without one, no times are invented."}
+      - {title: The feed is written, text: "Every {{feed_seconds}} seconds, VehiclePositions and TripUpdates files are rebuilt."}
+      - {title: A trip planner reads it, text: "Apps download the files over HTTP from /feed/."}
+  - type: facts
+    title: At a glance
+    items:
+      - {label: Input, value: MQTT positions and occupancy}
+      - {label: Output, value: GTFS Schedule and GTFS Realtime}
+      - {label: Live state, value: Redis}
+      - {label: Records, value: PostgreSQL}
+      - {label: Version, value: "{{version}}"}

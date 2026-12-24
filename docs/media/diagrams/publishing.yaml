@@ -1,0 +1,21 @@
+# What: how a feed is published, in order.
+# Rebuild: node <kit>/bin/media.mjs build docs/media publishing
+# Sources: backend/schedule_engine/tasks.py, backend/feed/urls.py, backend/databus/celery.py
+id: publishing
+title: How a feed is published
+alt: "Every {{feed_seconds}} seconds the schedule engine reads live state from Redis and writes feed files, and the orchestrator serves them to apps."
+layout: sequence
+actors:
+  - {id: redis, label: Live state, tech: Redis, icon: bolt, tone: blue}
+  - {id: se, label: Schedule engine, tech: Celery worker, icon: file}
+  - {id: files, label: Feed files, tech: protobuf and JSON, icon: box, tone: blue}
+  - {id: api, label: Orchestrator, tech: serves /feed/, icon: grid}
+  - {id: apps, label: Apps, tech: and planners, icon: screen, tone: muted}
+messages:
+  - {from: se, to: se, label: "every {{feed_seconds}} s"}
+  - {from: se, to: redis, label: which runs are live?}
+  - {from: redis, to: se, label: positions and arrivals, style: dashed}
+  - {from: se, to: files, label: write, style: main}
+  - {from: apps, to: api, label: GET /feed/realtime/}
+  - {from: api, to: files, label: read}
+  - {from: api, to: apps, label: GTFS Realtime, style: main}

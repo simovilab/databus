@@ -1,0 +1,30 @@
+# What: one-page infographic, run states, what changes them and the silent-bus timeouts.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media life-of-a-run
+# Sources: backend/runs/domain/lifecycle/transitions.py, backend/runs/domain/detection/
+id: life-of-a-run
+title: The life of a run
+subtitle: A run is one vehicle and one operator serving one trip
+alt: A run moves from Requested to Completed through seven states; a silent run becomes No Signal and is later cancelled if the signal does not return.
+blocks:
+  - type: steps
+    title: The normal path
+    items:
+      - {title: Requested, text: "A dispatcher or app asks for a run with POST /api/create-run/."}
+      - {title: Validated, text: "Automatic. The trip is in GTFS, and the trip, vehicle and operator are free."}
+      - {title: Initialized, text: "Automatic. The live state is written and the three are reserved."}
+      - {title: Confirmed, text: "The operator confirms. This is a command sent through the API."}
+      - {title: Tracking, text: "Detected: the first message arrives from the vehicle."}
+      - {title: In Progress, text: "Detected: speed above {{moving_speed}}. The run is now in the feeds."}
+      - {title: Completed, text: "Detected: stopped at the last stop. The vehicle, operator and trip are free again."}
+  - type: timeline
+    title: When a bus goes silent
+    items:
+      - {when: 0 s, label: Last message, note: The run is In Progress}
+      - {when: "After {{lost_after}}", label: No Signal, note: A new message brings it back}
+      - {when: "After {{expire_after}}", label: Cancelled, note: This is final}
+  - type: points
+    title: Good to know
+    points:
+      - "Databús checks for silent runs every {{scan_every}}, so a change can come that much later."
+      - A run can also end as Interrupted, Short Turned or Cancelled by command.

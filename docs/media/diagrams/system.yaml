@@ -1,0 +1,46 @@
+# What: the whole system and every service on the live path.
+# Used in: home page, README, architecture/overview.md, ARCHITECTURE.md, deck, video, infographic.
+# Rebuild: node <kit>/bin/media.mjs build docs/media system
+# Sources: compose.prod.yml (services, NanoMQ, RabbitMQ), backend/databus/celery.py (timed jobs),
+#   backend/realtime_engine/mqtt.py, backend/schedule_engine/tasks.py
+id: system
+title: The Databús system
+alt: Each bus sends its position over MQTT, through the NanoMQ broker, to the realtime engine, which keeps live state in Redis; the schedule engine turns it into GTFS feeds for riders' apps, while dispatchers use the orchestrator API and records live in PostgreSQL.
+layout: system
+zones:
+  - {id: road, title: On the road, page_title: below}
+  - {id: core, title: Databús, note: "one Django project, several processes", panel: true}
+  - {id: riders, title: For riders, page_title: left}
+# at: [column, row] on a docs page; wide: the same on a slide or video
+items:
+  - {id: dispatch, art: person, title: Dispatchers, note: web or app, at: [2, 0], wide: [0, 1]}
+  - {id: api, zone: core, at: [2, 1], wide: [1, 1], icon: grid, title: Orchestrator, tech: API and admin,
+     lines: [Creates and confirms runs, Serves the feeds, Sends live updates]}
+  - {id: db, zone: core, at: [1, 1], wide: [2, 1], icon: db, tone: blue, title: Records, tech: PostgreSQL,
+     lines: [GTFS Schedule, Vehicles and operators, History of every run]}
+  - {id: beat, zone: core, at: [0, 1], wide: [3, 1], icon: clock, title: Scheduler, tech: "Celery Beat, RabbitMQ",
+     lines: [Starts the timed jobs, in both engines]}
+  - {id: rt, zone: core, at: [0, 2], wide: [1, 0], icon: pulse, title: Realtime engine, tech: Celery worker,
+     lines: [Checks the message, Finds the bus on its route, Detects stops and silence]}
+  - {id: redis, zone: core, at: [1, 2], wide: [2, 0], icon: bolt, tone: blue, title: Live state, tech: Redis,
+     code: ["run:<id>", "vehicle:<id>:position", "runs:last_seen:<id>"]}
+  - {id: se, zone: core, at: [2, 2], wide: [3, 0], icon: file, title: Schedule engine, tech: Celery worker,
+     lines: ["VehiclePositions, every {{feed_seconds}} s", "TripUpdates, every {{feed_seconds}} s", "GTFS Schedule, daily"]}
+  - {id: bus, art: bus, zone: road, at: [0, 3], wide: [0, 0], span: 2, caption: "Each bus sends",
+     data: [[latitude, "9.9341"], [longitude, "-84.0875"], [speed, "8.3"]]}
+  - {id: apps, art: phone, zone: riders, at: [2, 3], wide: [4, 0], aside: true, title: Your bus,
+     lines: [Where it is now, Next stop], caption: [Apps and trip, planners read the, GTFS feeds]}
+links:
+  - {from: bus, to: rt, label: MQTT, style: main}
+  - {from: rt, to: redis, style: main}
+  - {from: redis, to: se, style: main}
+  - {from: se, to: apps, label: HTTP, style: main}
+  - {from: dispatch, to: api, label: REST}
+  - {from: api, to: db}
+  - {from: api, to: redis}
+steps:
+  - {show: [bus, rt], focus: [bus, rt]}
+  - {show: [redis], focus: [redis]}
+  - {show: [se], focus: [se]}
+  - {show: [apps], focus: [apps]}
+  - {show: [dispatch, api, db, beat], focus: [api]}

@@ -1,0 +1,49 @@
+{
+  "name": "databus-docs",
+  "version": "0.1.0",
+  "description": "Documentation for Databús, a GTFS Schedule and Realtime backend for transit agencies.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "node scripts/serve.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "check": "node scripts/check-site.mjs"
+  },
+  "dependencies": {
+    "@nuxt/content": "^3.17.0",
+    "@nuxt/ui": "^4.13.1",
+    "docus": "5.15.1",
+    "nuxt": "^4.7.1",
+    "nuxt-charts": "3.4.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/overpass": "^5.2.0",
+    "@fontsource-variable/source-sans-3": "^5.2.0",
+    "@fontsource/ibm-plex-mono": "^5.2.0",
+    "@iconify-json/lucide": "^1.2.158",
+    "@iconify-json/simple-icons": "^1.2.103",
+    "@iconify-json/vscode-icons": "^1.2.100",
+    "@nuxt/kit": "^4.7.1",
+    "typescript": "~5.9.3",
+    "ufo": "^1.6.4",
+    "vue-tsc": "^3.3.5",
+    "yaml": "2.9.1"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@parcel/watcher",
+      "esbuild",
+      "sharp",
+      "better-sqlite3"
+    ],
+    "patchedDependencies": {
+      "nuxt-charts@3.4.0": "patches/nuxt-charts@3.4.0.patch"
+    }
+  }
+}

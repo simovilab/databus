@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.400
+You are waiting at the stop.
+
+00:00:02.400 --> 00:00:06.000
+Is your bus coming, or did you miss it?
+
+00:00:06.000 --> 00:00:10.000
+A timetable says when a bus should come.
+
+00:00:10.000 --> 00:00:14.000
+A live feed says where it is now.
+
+00:00:14.000 --> 00:00:19.000
+Databús makes those live feeds for a transit agency.
+
+00:00:19.000 --> 00:00:21.692
+It begins with a run.
+
+00:00:21.692 --> 00:00:26.000
+One vehicle and one operator, serving one trip.
+
+00:00:26.000 --> 00:00:28.857
+The bus sends its position.
+
+00:00:28.857 --> 00:00:34.000
+A message broker passes it to the realtime engine.
+
+00:00:34.000 --> 00:00:42.000
+The engine checks the message, and keeps the latest position in live memory.
+
+00:00:42.000 --> 00:00:47.211
+It finds the bus on its route and its next stop.
+
+00:00:47.211 --> 00:00:51.000
+With a trained model, it also predicts arrivals.
+
+00:00:51.000 --> 00:00:58.000
+Another worker, the schedule engine, turns that live state into feed files.
+
+00:00:58.000 --> 00:01:04.000
+It writes the live feeds again every 15 seconds.
+
+00:01:04.000 --> 00:01:07.500
+Trip planners and apps read the feeds.
+
+00:01:07.500 --> 00:01:12.000
+Now your phone can show where the bus is.
+
+00:01:12.000 --> 00:01:15.818
+Dispatchers manage runs through the API.
+
+00:01:15.818 --> 00:01:19.000
+A database keeps the record.
+
+00:01:19.000 --> 00:01:25.000
+Read more at databus dot simovilab dot org.

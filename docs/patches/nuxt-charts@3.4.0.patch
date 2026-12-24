@@ -1,0 +1,13 @@
+diff --git a/dist/runtime/components/BarChart.vue b/dist/runtime/components/BarChart.vue
+index 31cede8496ca23076ec0a4010c363cc334d6a37f..984a743c49546440f6046042447a4a1373b4acf8 100644
+--- a/dist/runtime/components/BarChart.vue
++++ b/dist/runtime/components/BarChart.vue
+@@ -328,7 +328,7 @@ defineSlots();
+       </template>
+       <LabelList
+         v-if="valueLabel && s.variant !== 'cubes'"
+-        :data-key="s.dataKey"
++        :data-key="valueLabel.label ? void 0 : s.dataKey"
+         :value-accessor="valueAccessor"
+         :position="orientation === 'horizontal' ? 'right' : 'top'"
+         :offset="valueLabel.labelSpacing ?? 8"

@@ -1,0 +1,45 @@
+# What: the states of a run. Used by the lifecycle page, the deck and the videos.
+# Rebuild: node <kit>/bin/media.mjs build docs/media lifecycle
+# Sources: backend/runs/domain/lifecycle/transitions.py and states.py,
+#   backend/runs/domain/detection/thresholds.py
+id: lifecycle
+title: The states of a run
+alt: "A run normally goes from Requested to Validated, Initialized, Confirmed, Tracking, In Progress and Completed. It can be cancelled before it moves; a silent run is No Signal and comes back with a message or is cancelled; a command can interrupt or short turn it."
+layout: states
+states:
+  - {id: requested, label: Requested, note: a run is asked for}
+  - {id: validated, label: Validated, note: "trip, bus, operator free"}
+  - {id: initialized, label: Initialized, note: live state is set up}
+  - {id: confirmed, label: Confirmed, note: ready to leave}
+  - {id: tracking, label: Tracking, note: the bus reports}
+  - {id: progress, label: In Progress, note: on its way}
+  - {id: completed, label: Completed, note: at the last stop}
+route: [requested, validated, initialized, confirmed, tracking, progress, completed]
+moves:
+  - {from: requested, to: validated, label: checks pass}
+  - {from: validated, to: initialized, label: initialize}
+  - {from: initialized, to: confirmed, label: operator confirms}
+  - {from: confirmed, to: tracking, label: first message}
+  - {from: tracking, to: progress, label: "speed > {{moving_speed}}"}
+  - {from: progress, to: completed, label: stops there}
+exceptions:
+  title: When it does not go to plan
+  states:
+    - {id: cancelled, label: Cancelled, note: "rejected, cancelled before moving, or silent {{expire_after}}"}
+    - {id: nosignal, label: No Signal, note: "silent {{lost_after}}; a message brings it back"}
+    - {id: interrupted, label: Interrupted, note: by command only}
+    - {id: short, label: Short Turned, note: by command only}
+links:
+  - {from: confirmed, to: cancelled, label: cancel, lane: 1}
+  - {from: progress, to: nosignal, shift: -24}
+  - {from: progress, to: interrupted, shift: 0}
+  - {from: progress, to: short, shift: 24, lane: 1}
+steps:
+  - {show: [requested], focus: [requested]}
+  - {show: [validated], focus: [validated]}
+  - {show: [initialized], focus: [initialized]}
+  - {show: [confirmed], focus: [confirmed]}
+  - {show: [tracking], focus: [tracking]}
+  - {show: [progress], focus: [progress]}
+  - {show: [completed], focus: [completed]}
+  - {show: [cancelled, nosignal, interrupted, short], focus: [exceptions]}

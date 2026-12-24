@@ -1,0 +1,36 @@
+# What: the production services and what is reachable from outside.
+# Rebuild: node <kit>/bin/media.mjs build docs/media deployment
+# Source: compose.prod.yml (Traefik routers; services without one stay internal)
+id: deployment
+title: Production deployment
+alt: Traefik receives HTTPS and MQTT over TLS and forwards it to the web interface, orchestrator and telemetry broker; workers, Redis and PostgreSQL stay on the internal network.
+layout: system
+zones:
+  - {id: public, title: Public, panel: true}
+  - {id: internal, title: Internal, panel: true}
+items:
+  - {id: people, art: person, title: People, note: browser and apps, at: [0, 0], wide: [0, 0]}
+  - {id: bus, art: bus, at: [2, 0], wide: [0, 2], caption: Vehicles}
+  - {id: traefik, at: [1, 1], wide: [1, 1], icon: shield, title: Traefik, tech: TLS,
+     lines: ["HTTPS", "MQTT on port 8883"]}
+  - {id: ui, zone: public, at: [0, 2], wide: [2, 0], icon: screen, title: Web interface, tech: user-interface,
+     lines: [For operators]}
+  - {id: api, zone: public, at: [1, 2], wide: [2, 1], icon: grid, title: Orchestrator, tech: Django,
+     lines: [API and feeds]}
+  - {id: broker, zone: public, at: [2, 2], wide: [2, 2], icon: radio, title: Telemetry broker, tech: NanoMQ,
+     lines: [Takes positions]}
+  - {id: db, zone: internal, at: [0, 3], wide: [3, 0], icon: db, tone: blue, title: Database, tech: PostgreSQL,
+     lines: [Records]}
+  - {id: redis, zone: internal, at: [1, 3], wide: [3, 1], icon: bolt, tone: blue, title: State, tech: Redis,
+     lines: [Live runs]}
+  - {id: workers, zone: internal, at: [2, 3], wide: [3, 2], icon: cpu, title: Workers, tech: Celery,
+     lines: [Realtime and schedule engines, Scheduler and RabbitMQ]}
+links:
+  - {from: people, to: traefik, label: HTTPS, style: main, route: hv}
+  - {from: bus, to: traefik, label: MQTT, style: main, route: hv}
+  - {from: traefik, to: ui}
+  - {from: traefik, to: api, style: main}
+  - {from: traefik, to: broker}
+  - {from: api, to: db}
+  - {from: api, to: redis}
+  - {from: broker, to: workers}

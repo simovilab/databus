@@ -1,0 +1,46 @@
+/* Theme: brand green, calm spacing. Docus imports this after Tailwind and Nuxt UI. */
+@theme static {
+  --font-sans: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-heading: 'Overpass Variable', var(--font-sans);
+
+  --color-brand-50: #f1f9f0;
+  --color-brand-100: #def1dc;
+  --color-brand-200: #bfe3bc;
+  --color-brand-300: #96d192;
+  --color-brand-400: #6cc067;
+  --color-brand-500: #46a247;
+  --color-brand-600: #2e7d32;
+  --color-brand-700: #27652b;
+  --color-brand-800: #235125;
+  --color-brand-900: #1d4320;
+  --color-brand-950: #0b250f;
+}
+
+:root {
+  --ui-primary: var(--color-brand-600);
+  --ui-container: 80rem;
+  --chart-1: #2e7d32;
+  --chart-2: #8a8a93;
+}
+
+.dark {
+  --ui-primary: var(--color-brand-400);
+  --chart-1: #46a247;
+  --chart-2: #71717a;
+}
+
+body {
+  font-size: 1.0625rem;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.005em;
+}
+
+/* Callout titles (**Title** as the first line) sit on their own line. */
+span.iconify[class*='size-4'] + strong:first-of-type::after {
+  content: '\A';
+  white-space: pre;
+}

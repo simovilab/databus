@@ -1,0 +1,58 @@
+# What: video, the states of a run and what happens when a bus goes silent.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media life-of-a-run
+# Sources: backend/runs/domain/lifecycle/, backend/runs/domain/detection/
+id: life-of-a-run
+title: The life of a run
+voice: none
+scenes:
+  - type: statement
+    text: A bus is about to start its trip.
+    say: A bus is about to start its trip. Databús follows it to the last stop.
+    seconds: 6
+  - type: points
+    title: A run
+    points: [One vehicle, One operator, One trip]
+    say: We call this a run. One vehicle, one operator, one trip.
+    seconds: 5
+  - type: diagram
+    id: lifecycle
+    title: Getting ready
+    steps: [1, 2, 3, 4]
+    say: A dispatcher asks for the run. Databús checks that everything is free. Then the operator confirms.
+    seconds: 10
+  - type: diagram
+    id: lifecycle
+    title: On the road
+    steps: [5, 6]
+    say: The first message starts tracking. When the bus moves, the run is in progress.
+    seconds: 8
+  - type: diagram
+    id: lifecycle
+    title: Arrival
+    steps: [7]
+    say: When the bus stops at the last stop, the run is completed.
+    seconds: 6
+  - type: statement
+    text: Then, on another day, the bus goes quiet.
+    say: But what if the bus goes quiet in the middle of a trip?
+    seconds: 4.5
+  - type: timeline
+    title: No signal
+    items:
+      - {when: 0 s, label: Last message}
+      - {when: "{{lost_after}}", label: No Signal, note: A new message brings it back}
+      - {when: "{{expire_after}}", label: Cancelled, note: The bus and trip are free}
+    say: After {{lost_after}}, the run shows no signal. After {{expire_after}}, it is cancelled.
+    seconds: 9
+  - type: compare
+    title: Who changes a run
+    left: {title: People, points: [Confirm, Cancel, Interrupt, Short turn]}
+    right: {title: Signals, points: [Tracking, Moving, Completed, No signal]}
+    say: People send some changes. Databús detects the others from the signals.
+    seconds: 7
+  - type: end
+    title: The life of a run
+    link: databus.simovilab.org
+    say: See every transition in the documentation.
+    seconds: 4
