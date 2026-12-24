@@ -6,111 +6,48 @@ hide:
 
 # Databús
 
-**Databús** is a distributed [GTFS](concepts/gtfs.md) transit-data platform. It
-ingests live vehicle telemetry over MQTT, maintains authoritative real-time state
-in Redis, computes vehicle progress against scheduled trips through server-side
-map-matching, and publishes standards-compliant **GTFS Realtime** feeds —
-alongside durable traces and analytics.
+Databús is a GTFS Schedule and Realtime backend for transit agencies. It takes positions from vehicles, follows each trip, and publishes live [GTFS](glossary.md#gtfs-in-one-minute) feeds that trip planners can read.
 
-!!! warning "Work in Progress"
+New to Databús? [Watch and share](watch.md) has short videos, infographics and a slide deck.
 
-    Both Databús and its documentation are under active development. The estimated
-    release date is **August 2026**. Pages describe the system **as built today**;
-    where the legacy `AGENTS.md` / `MODEL.md` design docs disagree with the source,
-    these docs follow the source.
+![Each bus sends its position over MQTT, through the NanoMQ broker, to the realtime engine, which keeps live state in Redis; the schedule engine turns it into GTFS feeds for riders' apps, while dispatchers use the orchestrator API and records live in PostgreSQL.](assets/media/diagrams/system-light.svg#only-light)
+![Each bus sends its position over MQTT, through the NanoMQ broker, to the realtime engine, which keeps live state in Redis; the schedule engine turns it into GTFS feeds for riders' apps, while dispatchers use the orchestrator API and records live in PostgreSQL.](assets/media/diagrams/system-dark.svg#only-dark)
 
-## How it fits together
+## How it works in four steps
 
-```mermaid
-flowchart LR
-    veh["🚌 Vehicles"] -->|MQTT position/occupancy| broker["telemetry-broker<br/>(NanoMQ)"]
-    broker --> rt["realtime-engine<br/>(Celery worker + MQTT bootstep)"]
-    rt -->|authoritative state| redis[("state<br/>(Redis)")]
-    rt -->|durable traces| db[("database<br/>(PostgreSQL/PostGIS)")]
-    redis --> se["schedule-engine<br/>(Celery worker)"]
-    se -->|GTFS Realtime .pb/.json| feed["feed/files/"]
-    orch["orchestrator<br/>(Django HTTP API)"] -->|run commands| redis
-    orch --> db
-    se -->|status push| ui["user-interface<br/>(Nuxt)"]
-    feed --> consumers["External GTFS-RT consumers"]
-```
+1. A dispatcher or app creates a **run**: a trip, a vehicle and an operator.
+2. The vehicle sends its **position** over MQTT every few seconds.
+3. Databús matches the position to the route, updates the run and predicts arrivals.
+4. Every 15 seconds it writes **VehiclePositions** and **TripUpdates** feeds.
 
-The MQTT consumer runs as a [Celery bootstep](data-flow/telemetry-ingestion.md)
-inside the `realtime-engine` worker, not as a separate process. GTFS Realtime
-feeds are built by the [`schedule-engine`](data-flow/gtfs-rt-publishing.md), not a
-standalone "publisher." See [Architecture → Services](architecture/services.md)
-for the full, corrected service map.
-
-## Start here
+## Find what you need
 
 <div class="grid cards" markdown>
 
--   :lucide-lightbulb:{ .lg .middle } **Concepts**
+-   **Understand the system**
 
     ---
 
-    What Databús is, GTFS Schedule vs Realtime, the glossary, and the design
-    principles behind the system.
+    [System overview](architecture/overview.md), [from GPS to feed](architecture/data-flow.md), [run lifecycle](runs/lifecycle-states.md).
 
-    [:octicons-arrow-right-24: Concepts](concepts/index.md)
-
--   :lucide-network:{ .lg .middle } **Architecture**
+-   **Use the data**
 
     ---
 
-    The service topology as built — Django apps and Celery workers, messaging
-    model, and state & persistence.
+    [GTFS feeds](interfaces/gtfs-rt-feeds.md), [REST API](interfaces/rest-api.md), [AMQP events](interfaces/amqp-events.md).
 
-    [:octicons-arrow-right-24: Architecture](architecture/index.md)
-
--   :lucide-route:{ .lg .middle } **Data flow**
+-   **Connect a vehicle**
 
     ---
 
-    The end-to-end path: telemetry ingestion → server-side processing →
-    map-matching → GTFS Realtime publishing.
+    [MQTT telemetry](interfaces/mqtt-telemetry.md), [create a run](interfaces/rest-api.md#create-a-run).
 
-    [:octicons-arrow-right-24: Data flow](data-flow/index.md)
-
--   :lucide-git-branch:{ .lg .middle } **Run lifecycle**
+-   **Run Databús**
 
     ---
 
-    The run state machine, commands vs detected facts, the detection layer, and
-    stale-run scanning.
-
-    [:octicons-arrow-right-24: Run lifecycle](runs/index.md)
-
--   :lucide-database:{ .lg .middle } **Data model**
-
-    ---
-
-    The canonical Redis key reference, telemetry contracts, Django models, and
-    the schedule engine.
-
-    [:octicons-arrow-right-24: Data model](data-model/index.md)
-
--   :lucide-plug:{ .lg .middle } **Interfaces**
-
-    ---
-
-    REST API, the MQTT telemetry contract, AMQP event semantics, GTFS Realtime
-    feeds, and the URL directory.
-
-    [:octicons-arrow-right-24: Interfaces](interfaces/index.md)
-
--   :lucide-terminal:{ .lg .middle } **Operations**
-
-    ---
-
-    Local development, configuration, Celery workers and beat, production
-    deployment, and troubleshooting.
-
-    [:octicons-arrow-right-24: Operations](operations/index.md)
+    [Local development](operations/development.md), [deployment](operations/deployment.md), [troubleshooting](operations/troubleshooting.md).
 
 </div>
 
----
-
-Databús is developed by the [SIMOVI Lab](https://simovilab.org) at the University
-of Costa Rica (UCR). Source: [github.com/simovilab/databus](https://github.com/simovilab/databus).
+Databús is developed by the [SIMOVI Lab](https://simovilab.org) at the University of Costa Rica. The [source code](https://github.com/simovilab/databus) is on GitHub. It is still under active development.

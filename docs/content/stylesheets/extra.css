@@ -1,0 +1,39 @@
+/* Databús brand green is #6cc067. Darker shade for text on light, lighter on dark. */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #2e7d32;
+  --md-primary-fg-color--light: #6cc067;
+  --md-primary-fg-color--dark: #1b5e20;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #1b5e20;
+  --md-accent-fg-color--transparent: #6cc0671a;
+  --md-typeset-a-color: #2e7d32;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #6cc067;
+  --md-primary-fg-color--light: #8fd38a;
+  --md-primary-fg-color--dark: #4a9e46;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #a5dca1;
+  --md-accent-fg-color--transparent: #6cc0671a;
+  --md-typeset-a-color: #8fd38a;
+}
+
+/* A comfortable reading width and size. */
+.md-grid {
+  max-width: 68rem;
+}
+
+.md-typeset {
+  font-size: 0.78rem;
+  line-height: 1.65;
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.7rem;
+}
+
+/* Narrow diagrams keep their natural width; centre them. */
+.md-typeset p:has(> img[src*="media/diagrams/"]) {
+  text-align: center;
+}

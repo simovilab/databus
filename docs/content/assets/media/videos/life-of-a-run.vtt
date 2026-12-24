@@ -1,0 +1,49 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.200
+A bus is about to start its trip.
+
+00:00:03.200 --> 00:00:06.000
+Databús follows it to the last stop.
+
+00:00:06.000 --> 00:00:08.273
+We call this a run.
+
+00:00:08.273 --> 00:00:11.000
+One vehicle, one operator, one trip.
+
+00:00:11.000 --> 00:00:14.750
+A dispatcher asks for the run.
+
+00:00:14.750 --> 00:00:18.500
+Databús checks that everything is free.
+
+00:00:18.500 --> 00:00:21.000
+Then the operator confirms.
+
+00:00:21.000 --> 00:00:23.857
+The first message starts tracking.
+
+00:00:23.857 --> 00:00:29.000
+When the bus moves, the run is in progress.
+
+00:00:29.000 --> 00:00:35.000
+When the bus stops at the last stop, the run is completed.
+
+00:00:35.000 --> 00:00:39.500
+But what if the bus goes quiet in the middle of a trip?
+
+00:00:39.500 --> 00:00:44.643
+After 60 seconds, the run shows no signal.
+
+00:00:44.643 --> 00:00:48.500
+After 10 minutes, it is cancelled.
+
+00:00:48.500 --> 00:00:51.045
+People send some changes.
+
+00:00:51.045 --> 00:00:55.500
+Databús detects the others from the signals.
+
+00:00:55.500 --> 00:00:59.500
+See every transition in the documentation.

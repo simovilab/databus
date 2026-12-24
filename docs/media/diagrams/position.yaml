@@ -1,0 +1,47 @@
+# What: the path of one position, drawn with the data at each stop.
+# Rebuild: node <kit>/bin/media.mjs build docs/media position
+# Sources: backend/realtime_engine/mqtt.py (topic, checks, Redis), backend/realtime_engine/tasks.py,
+#   content/interfaces/mqtt-telemetry.md (payload), backend/runs/domain/telemetry/keys.py (key names),
+#   backend/runs/domain/progression/compute.py (radius), backend/schedule_engine/tasks.py (files)
+id: position
+title: The path of one position
+alt: "A bus publishes a position over MQTT, the realtime engine saves it in Redis and matches it to the trip's route, and every {{feed_seconds}} seconds the schedule engine writes the feed files."
+layout: panels
+columns: 2
+flow: true
+note: The coordinates and the route are examples.
+panels:
+  - id: send
+    title: The bus sends
+    text: A short MQTT message on the vehicle's own topic.
+    graphic:
+      kind: code
+      lines: ["topic", "  transit/vehicle/<id>/position", "", "latitude    9.9341", "longitude  -84.0875", "speed       8.3"]
+  - id: save
+    title: Checked and saved
+    text: Only for a vehicle with an active run. Saved in Redis.
+    graphic:
+      kind: code
+      lines: ["vehicle:<id>:current_run", "vehicle:<id>:position", "runs:last_seen:<run_id>"]
+      highlight: [2, 3]
+  - id: find
+    title: Found on the route
+    text: "The point is matched to the trip's shape. Within {{stop_radius}} and not moving means stopped."
+    graphic:
+      kind: map
+      stops: [Stop A, Stop B, Stop C]
+      snap: {at: 0.7, raw: GPS point, matched: on route}
+  - id: publish
+    title: Into the feed
+    text: "Every {{feed_seconds}} seconds, from the live state."
+    graphic:
+      kind: files
+      files:
+        - {name: vehicle_positions.pb, note: where each bus is}
+        - {name: trip_updates.pb, note: next stops and arrival times}
+steps:
+  - {show: [send], focus: [send]}
+  - {show: [save], focus: [save]}
+  - {show: [find], focus: [find]}
+  - {show: [publish], focus: [publish]}
+  - {focus: [publish-1, publish-2]}

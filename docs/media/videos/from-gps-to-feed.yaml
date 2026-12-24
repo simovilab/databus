@@ -1,0 +1,60 @@
+# What: video, one GPS position from the bus to the published feed.
+# Shared numbers come from vars in ../media.yaml.
+# Rebuild: node <kit>/bin/media.mjs build docs/media from-gps-to-feed
+# Sources: backend/realtime_engine/, backend/schedule_engine/, docs/content/interfaces/
+id: from-gps-to-feed
+title: From GPS to feed
+voice: none
+scenes:
+  - type: statement
+    text: A bus is somewhere on its route.
+    say: A bus is somewhere on its route. A rider wants to know where.
+    seconds: 5
+  - type: code
+    title: The bus speaks
+    lang: json
+    code: |
+      {
+        "latitude": 9.9341,
+        "longitude": -84.0875,
+        "speed": 8.3
+      }
+    highlight: [2, 3, 4]
+    say: A device on the bus sends a short message. Where it is, and how fast.
+    seconds: 7
+  - type: diagram
+    id: position
+    title: It travels
+    steps: [1, 2]
+    say: The message goes to a broker, then to the realtime engine, which saves it.
+    seconds: 8
+  - type: number
+    title: Placed on the route
+    figures:
+      - {value: "{{stop_radius}}", label: from a stop and not moving means stopped there}
+    source: backend/runs/domain/progression/compute.py
+    say: The engine places the point on the route. Close to a stop and still, the bus is there.
+    seconds: 8
+  - type: diagram
+    id: position
+    title: Stop and arrivals
+    steps: [3]
+    say: It saves the stop status, and predicted arrivals when a model is installed.
+    seconds: 7
+  - type: diagram
+    id: position
+    title: Into the feed
+    steps: [4, 5]
+    say: Every {{feed_seconds}} seconds, the schedule engine reads the live runs and publishes the feed.
+    seconds: 8
+  - type: code
+    title: Anyone can read it
+    code: |
+      curl http://localhost:8000/feed/realtime/vehicle_positions.json
+    say: A trip planner downloads it. The rider sees the bus.
+    seconds: 6
+  - type: end
+    title: From GPS to feed
+    link: databus.simovilab.org
+    say: Read more in the Databús documentation.
+    seconds: 4

@@ -1,0 +1,27 @@
+name: Databús
+out: ../content/assets/media
+voice: none
+# Facts used by every diagram, infographic, deck and video. Edit them here only,
+# after checking the source file named above each one.
+vars:
+  # backend/pyproject.toml
+  version: "0.1.0"
+  # backend/databus/celery.py: build_vehicle_positions, build_trip_updates
+  feed_seconds: 15
+  # backend/databus/celery.py: scan_stale_runs
+  scan_every: "30 seconds"
+  # backend/runs/domain/detection/thresholds.py: TELEMETRY_GRACE_S
+  lost_after: "60 seconds"
+  # backend/runs/domain/detection/thresholds.py: TELEMETRY_EXPIRY_S (600 s)
+  expire_after: "10 minutes"
+  # backend/runs/domain/progression/compute.py: STATIONARY_SPEED_MPS
+  moving_speed: "0.5 m/s"
+  # backend/runs/domain/progression/compute.py: STOP_RADIUS_M, INCOMING_AT_RADIUS_M
+  stop_radius: "20 m"
+  incoming_radius: "50 m"
+  # backend/runs/domain/progression/stop_times.py: ETA_MAX_STOPS default
+  eta_stops: 3
+theme:
+  # Brand green is #6cc067; darker on paper so the line stays visible.
+  light: {line: "#2e7d32"}
+  dark: {line: "#6cc067"}

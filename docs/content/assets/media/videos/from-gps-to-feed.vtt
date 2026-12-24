@@ -1,0 +1,37 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.692
+A bus is somewhere on its route.
+
+00:00:02.692 --> 00:00:05.000
+A rider wants to know where.
+
+00:00:05.000 --> 00:00:09.200
+A device on the bus sends a short message.
+
+00:00:09.200 --> 00:00:12.000
+Where it is, and how fast.
+
+00:00:12.000 --> 00:00:20.000
+The message goes to a broker, then to the realtime engine, which saves it.
+
+00:00:20.000 --> 00:00:23.556
+The engine places the point on the route.
+
+00:00:23.556 --> 00:00:28.000
+Close to a stop and still, the bus is there.
+
+00:00:28.000 --> 00:00:35.000
+It saves the stop status, and predicted arrivals when a model is installed.
+
+00:00:35.000 --> 00:00:43.000
+Every 15 seconds, the schedule engine reads the live runs and publishes the feed.
+
+00:00:43.000 --> 00:00:46.000
+A trip planner downloads it.
+
+00:00:46.000 --> 00:00:49.000
+The rider sees the bus.
+
+00:00:49.000 --> 00:00:53.000
+Read more in the Databús documentation.

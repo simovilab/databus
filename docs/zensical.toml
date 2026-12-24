@@ -54,66 +54,34 @@ Copyright &copy; 2026 SIMOVI Lab
 # Read more: https://zensical.org/docs/setup/navigation/
 nav = [
   { "Home" = "index.md" },
+  { "Watch and share" = "watch.md" },
 
-  { "Concepts" = [
-      "concepts/index.md",
-      { "What is Databús" = "concepts/what-is-databus.md" },
-      { "GTFS Schedule & Realtime" = "concepts/gtfs.md" },
-      { "Glossary" = "concepts/glossary.md" },
-      { "Design principles" = "concepts/principles.md" },
-  ] },
-
-  { "Architecture" = [
-      "architecture/index.md",
+  { "How it works" = [
       { "System overview" = "architecture/overview.md" },
-      { "Services & mandates" = "architecture/services.md" },
-      { "Messaging model" = "architecture/messaging.md" },
-      { "State & persistence" = "architecture/state-and-persistence.md" },
-      { "Deployment topology" = "architecture/deployment-topology.md" },
+      { "From GPS to feed" = "architecture/data-flow.md" },
+      { "Feeds and live updates" = "architecture/publishing.md" },
   ] },
 
-  { "Data flow" = [
-      "data-flow/index.md",
-      { "Telemetry ingestion (MQTT)" = "data-flow/telemetry-ingestion.md" },
-      { "Server-side processing" = "data-flow/server-processing.md" },
-      { "Map-matching & progression" = "data-flow/map-matching.md" },
-      { "GTFS Realtime publishing" = "data-flow/gtfs-rt-publishing.md" },
-      { "Live updates (WebSocket)" = "data-flow/live-updates.md" },
+  { "Runs" = [
+      { "Run lifecycle" = "runs/lifecycle-states.md" },
+      { "Event detection" = "runs/detection.md" },
   ] },
 
-  { "Run lifecycle" = [
-      "runs/index.md",
-      { "States & transitions" = "runs/lifecycle-states.md" },
-      { "Commands vs detected facts" = "runs/commands-vs-detections.md" },
-      { "Detection layer" = "runs/detection.md" },
-      { "Progress FSM (motion)" = "runs/progress-fsm.md" },
-      { "Stale-run scanning" = "runs/stale-runs.md" },
-  ] },
-
-  { "Data model" = [
-      "data-model/index.md",
-      { "Redis state keys" = "data-model/redis-keys.md" },
-      { "Telemetry contracts" = "data-model/telemetry-contracts.md" },
-      { "Django models" = "data-model/django-models.md" },
-      { "Schedule engine (GTFS Schedule)" = "data-model/schedule-engine.md" },
-  ] },
-
-  { "Interfaces" = [
-      "interfaces/index.md",
+  { "Reference" = [
       { "REST API" = "interfaces/rest-api.md" },
-      { "MQTT telemetry contract" = "interfaces/mqtt-telemetry.md" },
-      { "AMQP event semantics" = "interfaces/amqp-events.md" },
-      { "GTFS Realtime feeds" = "interfaces/gtfs-rt-feeds.md" },
-      { "URL directory" = "interfaces/url-directory.md" },
+      { "MQTT telemetry" = "interfaces/mqtt-telemetry.md" },
+      { "AMQP events" = "interfaces/amqp-events.md" },
+      { "GTFS feeds" = "interfaces/gtfs-rt-feeds.md" },
+      { "Redis keys" = "data-model/redis-keys.md" },
+      { "Database models" = "data-model/django-models.md" },
+      { "Configuration" = "operations/configuration.md" },
+      { "Glossary" = "glossary.md" },
   ] },
 
-  { "Operations" = [
-      "operations/index.md",
+  { "Operate" = [
       { "Local development" = "operations/development.md" },
-      { "Configuration & env vars" = "operations/configuration.md" },
-      { "Celery workers, queues & beat" = "operations/celery.md" },
-      { "Deployment (production)" = "operations/deployment.md" },
-      { "Troubleshooting & debugging" = "operations/troubleshooting.md" },
+      { "Deployment" = "operations/deployment.md" },
+      { "Troubleshooting" = "operations/troubleshooting.md" },
   ] },
 ]
 
@@ -125,7 +93,7 @@ nav = [
 #
 # Read more: https://zensical.org/docs/customization/#additional-css
 #
-#extra_css = ["stylesheets/extra.css"]
+extra_css = ["stylesheets/extra.css"]
 
 # With the `extra_javascript` option you can add your own JavaScript to your
 # project to customize the behavior according to your needs.
@@ -247,7 +215,7 @@ features = [
   # When section index pages are enabled, documents can be directly attached
   # to sections, which is particularly useful for providing overview pages.
   # https://zensical.org/docs/setup/navigation/#section-index-pages
-  "navigation.indexes",
+  # "navigation.indexes",
 
   # When instant navigation is enabled, clicks on all internal links will be
   # intercepted and dispatched via XHR without fully reloading the page.
@@ -342,9 +310,9 @@ logo = "lucide/bus"
 # of suitably licensed fonts. There are options for a normal text font and for
 # a monospaced font used in code blocks.
 # ----------------------------------------------------------------------------
-#[project.theme.font]
-#text = "Inter"
-#code = "Jetbrains Mono"
+[project.theme.font]
+text = "Inter"
+code = "JetBrains Mono"
 
 # ----------------------------------------------------------------------------
 # In the "palette" subsection you can configure options for the color scheme.
@@ -356,12 +324,18 @@ logo = "lucide/bus"
 # - https://zensical.org/docs/setup/colors/
 # ----------------------------------------------------------------------------
 [[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
 scheme = "default"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
 scheme = "slate"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 

@@ -68,4 +68,4 @@ docker compose -f compose.dev.yml run --rm orchestrator uv run pytest feed/ -q
 ## Docs
 
 - [Django Models](../../docs/content/data-model/django-models.md)
-- [GTFS-RT publishing](../../docs/content/data-flow/gtfs-rt-publishing.md)
+- [Feeds and live updates](../../docs/content/architecture/publishing.md)
